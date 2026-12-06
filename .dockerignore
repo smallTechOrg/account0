@@ -1,0 +1,32 @@
+# Build context exclusions for docker build (same list as .gcloudignore). Never ship local data or secrets.
+.env
+.env.*
+!.env.example
+secrets/
+/data/
+*.db
+*.db-shm
+*.db-wal
+.git
+.github
+.claude
+.idea
+.vscode
+*.log
+.DS_Store
+/spec/
+/fixtures/
+/scripts/
+/NOTES.md
+/run.sh
+# build output and dependencies are rebuilt inside the image
+/backend/.gradle/
+/backend/build/
+/backend/bin/
+/backend/src/test/
+/frontend/node_modules/
+/frontend/.next/
+/frontend/.next-gate/
+/frontend/test-results/
+/frontend/tsconfig.tsbuildinfo
+/frontend/next-env.d.ts

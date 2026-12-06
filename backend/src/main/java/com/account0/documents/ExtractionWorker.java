@@ -12,7 +12,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Single worker thread: documents are extracted one at a time (bounded spend, no SQLite write contention). */
+/** Single worker thread: documents are extracted one at a time (bounded spend, no write contention). */
 @Component
 public class ExtractionWorker {
     private static final Logger log = LoggerFactory.getLogger(ExtractionWorker.class);

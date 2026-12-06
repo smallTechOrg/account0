@@ -3,21 +3,20 @@ package com.account0.documents;
 import com.account0.common.ApiException;
 import com.account0.common.AuditService;
 import com.account0.common.Tenant;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.IOException;
+import java.nio.file.NoSuchFileException;
 import java.security.MessageDigest;
 import java.sql.PreparedStatement;
-import java.sql.Statement;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 @Service
 public class DocumentService {
@@ -25,16 +24,26 @@ public class DocumentService {
     private final JdbcTemplate jdbc;
     private final AuditService audit;
     private final ApplicationEventPublisher events;
-    private final Path docDir;
+    private final DocumentStore store;
+    /** Postgres returns every column as a "generated key" with RETURN_GENERATED_KEYS; ask for "id" only. */
+    private static final String[] ID = {"id"};
 
-    public DocumentService(JdbcTemplate jdbc, AuditService audit, ApplicationEventPublisher events, @Value("${account0.data-dir}") String dataDir) {
-        this.jdbc = jdbc; this.audit = audit; this.events = events;
-        this.docDir = Path.of(dataDir).toAbsolutePath().normalize().resolve("documents");
+    public DocumentService(JdbcTemplate jdbc, AuditService audit, ApplicationEventPublisher events, DocumentStore store) {
+        this.jdbc = jdbc; this.audit = audit; this.events = events; this.store = store;
+    }
+
+    public DocumentStore store() { return store; }
+
+    /** Writes the bytes to the store under their content-addressed key (skipped when already there); returns the key. */
+    private String storeBytes(byte[] bytes, String sha, String mime) throws IOException {
+        String key = DocumentStore.keyFor(sha, mime);
+        if (!store.exists(key)) store.put(key, bytes, mime);
+        return key;
     }
 
     public long newBatch(String source) {
         GeneratedKeyHolder kh = new GeneratedKeyHolder();
-        jdbc.update(c -> { PreparedStatement ps = c.prepareStatement("INSERT INTO doc_batch(tenant_id, source) VALUES (?,?)", Statement.RETURN_GENERATED_KEYS);
+        jdbc.update(c -> { PreparedStatement ps = c.prepareStatement("INSERT INTO doc_batch(tenant_id, source) VALUES (?,?)", ID);
             ps.setLong(1, Tenant.current()); ps.setString(2, source); return ps; }, kh);
         return kh.getKey().longValue();
     }
@@ -56,17 +65,14 @@ public class DocumentService {
         String sha = sha256(bytes);
         List<Long> existing = jdbc.queryForList("SELECT id FROM document WHERE tenant_id=? AND sha256=? AND status NOT IN ('DUPLICATE','REJECTED') ORDER BY id LIMIT 1", Long.class, Tenant.current(), sha);
         try {
-            Files.createDirectories(docDir);
-            String ext = mime.equals("application/pdf") ? ".pdf" : "." + mime.substring(6);
-            Path p = docDir.resolve(sha + ext);
-            if (!Files.exists(p)) Files.write(p, bytes);
+            String key = storeBytes(bytes, sha, mime);
             String status = existing.isEmpty() ? "QUEUED" : "DUPLICATE";
             GeneratedKeyHolder kh = new GeneratedKeyHolder();
             final String m = mime;
             jdbc.update(c -> {
-                PreparedStatement ps = c.prepareStatement("INSERT INTO document(tenant_id,batch_id,filename,mime,sha256,stored_path,size_bytes,source,status,duplicate_of,error) VALUES (?,?,?,?,?,?,?,?,?,?,?)", Statement.RETURN_GENERATED_KEYS);
+                PreparedStatement ps = c.prepareStatement("INSERT INTO document(tenant_id,batch_id,filename,mime,sha256,stored_path,size_bytes,source,status,duplicate_of,error) VALUES (?,?,?,?,?,?,?,?,?,?,?)", ID);
                 ps.setLong(1, Tenant.current()); if (batchId == null) ps.setNull(2, java.sql.Types.INTEGER); else ps.setLong(2, batchId);
-                ps.setString(3, filename); ps.setString(4, m); ps.setString(5, sha); ps.setString(6, p.toString()); ps.setLong(7, bytes.length);
+                ps.setString(3, filename); ps.setString(4, m); ps.setString(5, sha); ps.setString(6, key); ps.setLong(7, bytes.length);
                 ps.setString(8, source); ps.setString(9, status);
                 if (existing.isEmpty()) ps.setNull(10, java.sql.Types.INTEGER); else ps.setLong(10, existing.get(0));
                 ps.setString(11, existing.isEmpty() ? null : "Same file already uploaded as document #" + existing.get(0));
@@ -89,15 +95,12 @@ public class DocumentService {
         if (bytes.length == 0) throw ApiException.bad("Empty file " + filename);
         String sha = sha256(bytes);
         try {
-            Files.createDirectories(docDir);
-            String ext = mime.equals("application/pdf") ? ".pdf" : "." + mime.substring(6);
-            Path p = docDir.resolve(sha + ext);
-            if (!Files.exists(p)) Files.write(p, bytes);
+            String key = storeBytes(bytes, sha, mime);
             GeneratedKeyHolder kh = new GeneratedKeyHolder();
             jdbc.update(c -> {
-                PreparedStatement ps = c.prepareStatement("INSERT INTO document(tenant_id,batch_id,filename,mime,sha256,stored_path,size_bytes,source,status,duplicate_of,error) VALUES (?,?,?,?,?,?,?,?,?,?,?)", Statement.RETURN_GENERATED_KEYS);
+                PreparedStatement ps = c.prepareStatement("INSERT INTO document(tenant_id,batch_id,filename,mime,sha256,stored_path,size_bytes,source,status,duplicate_of,error) VALUES (?,?,?,?,?,?,?,?,?,?,?)", ID);
                 ps.setLong(1, Tenant.current()); if (batchId == null) ps.setNull(2, java.sql.Types.INTEGER); else ps.setLong(2, batchId);
-                ps.setString(3, filename); ps.setString(4, mime); ps.setString(5, sha); ps.setString(6, p.toString()); ps.setLong(7, bytes.length);
+                ps.setString(3, filename); ps.setString(4, mime); ps.setString(5, sha); ps.setString(6, key); ps.setLong(7, bytes.length);
                 ps.setString(8, source); ps.setString(9, duplicateOf == null ? "QUEUED" : "DUPLICATE");
                 if (duplicateOf == null) ps.setNull(10, java.sql.Types.INTEGER); else ps.setLong(10, duplicateOf);
                 ps.setString(11, duplicateOf == null ? null : "Same file already uploaded as document #" + duplicateOf);
@@ -117,14 +120,11 @@ public class DocumentService {
         if (bytes.length == 0) throw ApiException.bad("Empty file " + filename);
         String sha = sha256(bytes);
         try {
-            Files.createDirectories(docDir);
-            String ext = mime.equals("application/pdf") ? ".pdf" : "." + mime.substring(6);
-            Path p = docDir.resolve(sha + ext);
-            if (!Files.exists(p)) Files.write(p, bytes);
+            String key = storeBytes(bytes, sha, mime);
             GeneratedKeyHolder kh = new GeneratedKeyHolder();
             jdbc.update(c -> {
-                PreparedStatement ps = c.prepareStatement("INSERT INTO document(tenant_id,filename,mime,sha256,stored_path,size_bytes,source,status) VALUES (?,?,?,?,?,?,'REFERENCE','REFERENCE')", Statement.RETURN_GENERATED_KEYS);
-                ps.setLong(1, Tenant.current()); ps.setString(2, filename); ps.setString(3, mime); ps.setString(4, sha); ps.setString(5, p.toString()); ps.setLong(6, bytes.length);
+                PreparedStatement ps = c.prepareStatement("INSERT INTO document(tenant_id,filename,mime,sha256,stored_path,size_bytes,source,status) VALUES (?,?,?,?,?,?,'REFERENCE','REFERENCE')", ID);
+                ps.setLong(1, Tenant.current()); ps.setString(2, filename); ps.setString(3, mime); ps.setString(4, sha); ps.setString(5, key); ps.setLong(6, bytes.length);
                 return ps; }, kh);
             long id = kh.getKey().longValue();
             audit.record("user", "document", id, "ingest", null, null, filename, "REFERENCE");
@@ -152,8 +152,20 @@ public class DocumentService {
         return jdbc.queryForList(base + " AND d.status=? ORDER BY d.id DESC LIMIT 500", Tenant.current(), status);
     }
 
-    public Path file(long id) {
-        return Path.of(jdbc.queryForObject("SELECT stored_path FROM document WHERE tenant_id=? AND id=?", String.class, Tenant.current(), id));
+    /** Store key of a document (legacy absolute stored_path values are reduced to their file name). */
+    public String storeKey(long id) {
+        return DocumentStore.keyOf(jdbc.queryForObject("SELECT stored_path FROM document WHERE tenant_id=? AND id=?", String.class, Tenant.current(), id));
+    }
+
+    /** The document's bytes from the store; {@link NoSuchFileException} when the stored object is gone. */
+    public byte[] bytes(long id) throws IOException {
+        return store.read(storeKey(id));
+    }
+
+    /** The document's bytes, or empty when the stored object is missing. */
+    public Optional<byte[]> bytesIfPresent(long id) throws IOException {
+        try { return Optional.of(bytes(id)); }
+        catch (NoSuchFileException e) { return Optional.empty(); }
     }
 
     public void setStatus(long id, String status, String error) {

@@ -2,7 +2,6 @@ package com.account0.gstpack;
 
 import com.account0.common.ApiException;
 import com.account0.documents.DocumentService;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -85,11 +84,14 @@ public class PackController {
     public Map<String, Object> retry(@PathVariable long id) { ingest.retry(id); return Map.of("ok", true); }
 
     @GetMapping("/items/{id}/document")
-    public ResponseEntity<FileSystemResource> document(@PathVariable long id) {
+    public ResponseEntity<byte[]> document(@PathVariable long id) throws java.io.IOException {
         long docId = ((Number) repo.item(id).get("document_id")).longValue();
         Map<String, Object> d = docs.get(docId);
+        byte[] bytes;
+        try { bytes = docs.bytes(docId); }
+        catch (java.nio.file.NoSuchFileException e) { throw ApiException.notFound("document file for pack item " + id); }
         return ResponseEntity.ok().contentType(MediaType.parseMediaType((String) d.get("mime")))
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().filename((String) d.get("filename"), StandardCharsets.UTF_8).build().toString())
-                .body(new FileSystemResource(docs.file(docId)));
+                .body(bytes);
     }
 }

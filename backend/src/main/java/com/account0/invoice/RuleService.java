@@ -39,9 +39,9 @@ public class RuleService {
                 ON CONFLICT(tenant_id, match_key, direction) DO UPDATE SET display_name=excluded.display_name, category=excluded.category,
                   supply_type=excluded.supply_type, reverse_charge=excluded.reverse_charge, itc_eligible=excluded.itc_eligible,
                   default_gst_rate=excluded.default_gst_rate, default_hsn_sac=excluded.default_hsn_sac,
-                  learned_from_invoice_id=excluded.learned_from_invoice_id, updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')""",
+                  learned_from_invoice_id=excluded.learned_from_invoice_id, updated_at=?""",
                 Tenant.current(), key, inv.get("direction"), inv.get("counterparty_name"), inv.get("category"), inv.get("supply_type"),
-                inv.get("reverse_charge"), inv.get("itc_eligible"), defaultRate, defaultHsn, inv.get("id"));
+                inv.get("reverse_charge"), inv.get("itc_eligible"), defaultRate, defaultHsn, inv.get("id"), com.account0.common.Timestamps.now());
         Map<String, Object> after = find(key, (String) inv.get("direction"));
         audit.record("user", "counterparty_rule", after.get("id"), before == null ? "create" : "update", null, null,
                 inv.get("supply_type") + " rcm=" + inv.get("reverse_charge") + " cat=" + inv.get("category"), "learned from invoice #" + inv.get("id"));

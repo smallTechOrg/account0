@@ -11,7 +11,6 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
 
 import java.sql.PreparedStatement;
-import java.sql.Statement;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -49,7 +48,7 @@ public class CollectionRuns {
         GeneratedKeyHolder kh = new GeneratedKeyHolder();
         jdbc.update(c -> {
             PreparedStatement ps = c.prepareStatement("INSERT INTO gst_collection_run(tenant_id, period, trigger, started_by_sub, status, message, started_at) VALUES (?,?,?,?,'RUNNING',?,?)",
-                    Statement.RETURN_GENERATED_KEYS);
+                    new String[]{"id"});
             ps.setLong(1, Tenant.current()); ps.setString(2, period); ps.setString(3, trigger); ps.setString(4, sub);
             ps.setString(5, "Starting…"); ps.setString(6, now()); return ps; }, kh);
         return kh.getKey().longValue();

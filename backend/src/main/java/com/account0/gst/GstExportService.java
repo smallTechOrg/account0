@@ -12,8 +12,6 @@ import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.*;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -142,8 +140,8 @@ public class GstExportService {
                 Map<String, Object> d = docs.get(((Number) i.get("document_id")).longValue());
                 String name = "documents/" + i.get("direction").toString().toLowerCase() + "-" + String.valueOf(i.get("invoice_no")).replaceAll("[^A-Za-z0-9._-]", "_") + "-" + d.get("filename");
                 if (!seen.add(name)) continue;
-                Path p = docs.file(((Number) d.get("id")).longValue());
-                if (Files.exists(p)) put(z, name, Files.readAllBytes(p));
+                Optional<byte[]> file = docs.bytesIfPresent(((Number) d.get("id")).longValue());
+                if (file.isPresent()) put(z, name, file.get());
             }
         }
         jdbc.update("INSERT INTO audit_log(tenant_id, actor, entity, entity_id, action, note) VALUES (?,?,?,?,?,?)", Tenant.current(), "user", "ca_pack", period, "export", "CA pack generated");

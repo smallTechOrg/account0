@@ -1,0 +1,34 @@
+# Files `gcloud run deploy --source .` must NOT upload to Cloud Build (deploy/deploy.sh refuses to run without
+# the .env rules). Same list as .dockerignore; the Dockerfile and deploy/start.sh must be uploaded.
+.gcloudignore
+.env
+.env.*
+!.env.example
+secrets/
+/data/
+*.db
+*.db-shm
+*.db-wal
+.git
+.gitignore
+.github
+.claude
+.idea
+.vscode
+*.log
+.DS_Store
+/spec/
+/fixtures/
+/scripts/
+/NOTES.md
+/run.sh
+/backend/.gradle/
+/backend/build/
+/backend/bin/
+/backend/src/test/
+/frontend/node_modules/
+/frontend/.next/
+/frontend/.next-gate/
+/frontend/test-results/
+/frontend/tsconfig.tsbuildinfo
+/frontend/next-env.d.ts

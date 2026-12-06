@@ -17,7 +17,9 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.flywaydb:flyway-core'
-    implementation 'org.xerial:sqlite-jdbc:3.50.3.0'
+    // P15: PostgreSQL (local Postgres for dev/tests/gates, Cloud SQL Postgres 17 hosted); SQLite dropped
+    implementation 'org.flywaydb:flyway-database-postgresql'
+    runtimeOnly 'org.postgresql:postgresql'
     implementation 'org.apache.poi:poi-ooxml:5.4.1'
     implementation 'org.apache.pdfbox:pdfbox:3.0.5'
     // P14: Zer0 tokens (RS256 / JWKS), as in Zer0 and tools0

@@ -143,8 +143,8 @@ public class ComplianceService {
         if (doneOn != null && !doneOn.isBlank() && !doneOn.matches("\\d{4}-\\d{2}-\\d{2}")) throw ApiException.bad("done_on must be YYYY-MM-DD");
         jdbc.update("""
                 INSERT INTO compliance_status(tenant_id, code, period, status, done_on, ref, note) VALUES (?,?,?,?,?,?,?)
-                ON CONFLICT(tenant_id, code, period) DO UPDATE SET status=excluded.status, done_on=excluded.done_on, ref=excluded.ref, note=excluded.note, updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')""",
-                Tenant.current(), code, period, status, doneOn, ref, note);
+                ON CONFLICT(tenant_id, code, period) DO UPDATE SET status=excluded.status, done_on=excluded.done_on, ref=excluded.ref, note=excluded.note, updated_at=?""",
+                Tenant.current(), code, period, status, doneOn, ref, note, com.account0.common.Timestamps.now());
         audit.record("user", "compliance", code + "|" + period, "mark", "status", null, status, ref == null ? note : ref);
         return Map.of("code", code, "period", period, "status", status);
     }

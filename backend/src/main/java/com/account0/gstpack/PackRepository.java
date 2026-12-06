@@ -7,7 +7,6 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
 
 import java.sql.PreparedStatement;
-import java.sql.Statement;
 import java.time.Instant;
 import java.util.*;
 
@@ -23,7 +22,7 @@ public class PackRepository {
     public long insertItem(String period, long documentId) {
         GeneratedKeyHolder kh = new GeneratedKeyHolder();
         jdbc.update(c -> {
-            PreparedStatement ps = c.prepareStatement("INSERT INTO gst_pack_item(tenant_id, period, period_source, status, document_id) VALUES (?,?,'UPLOAD_MONTH','PROCESSING',?)", Statement.RETURN_GENERATED_KEYS);
+            PreparedStatement ps = c.prepareStatement("INSERT INTO gst_pack_item(tenant_id, period, period_source, status, document_id) VALUES (?,?,'UPLOAD_MONTH','PROCESSING',?)", new String[]{"id"});
             ps.setLong(1, Tenant.current()); ps.setString(2, period); ps.setLong(3, documentId); return ps; }, kh);
         return kh.getKey().longValue();
     }
@@ -31,7 +30,7 @@ public class PackRepository {
     public long insertManualSource(long itemId, String uploadedBy, long documentId) {
         GeneratedKeyHolder kh = new GeneratedKeyHolder();
         jdbc.update(c -> {
-            PreparedStatement ps = c.prepareStatement("INSERT INTO gst_pack_source(tenant_id, item_id, kind, uploaded_by, document_id, collected_at) VALUES (?,?,'MANUAL',?,?,?)", Statement.RETURN_GENERATED_KEYS);
+            PreparedStatement ps = c.prepareStatement("INSERT INTO gst_pack_source(tenant_id, item_id, kind, uploaded_by, document_id, collected_at) VALUES (?,?,'MANUAL',?,?,?)", new String[]{"id"});
             ps.setLong(1, Tenant.current()); ps.setLong(2, itemId); ps.setString(3, uploadedBy); ps.setLong(4, documentId); ps.setString(5, Instant.now().toString()); return ps; }, kh);
         return kh.getKey().longValue();
     }
@@ -87,7 +86,7 @@ public class PackRepository {
                     INSERT INTO gst_pack_source(tenant_id, item_id, kind, mailbox, message_id, thread_id, attachment_id, email_link, email_date,
                       email_subject, email_from, collection_run_id, document_id, direction_hint, collected_at, fetch_source, link_host)
                     VALUES (?,?,'GMAIL',?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    Statement.RETURN_GENERATED_KEYS);
+                    new String[]{"id"});
             ps.setLong(1, Tenant.current()); ps.setLong(2, itemId); ps.setString(3, p.mailbox()); ps.setString(4, p.messageId()); ps.setString(5, p.threadId());
             ps.setString(6, p.attachmentId()); ps.setString(7, p.emailLink()); ps.setString(8, p.emailDate()); ps.setString(9, p.subject()); ps.setString(10, p.from());
             ps.setLong(11, runId); ps.setLong(12, documentId); ps.setString(13, p.directionHint()); ps.setString(14, Instant.now().toString());

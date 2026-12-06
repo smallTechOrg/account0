@@ -1,7 +1,6 @@
 package com.account0.documents;
 
 import com.account0.common.ApiException;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -36,11 +35,12 @@ public class DocumentController {
     @PostMapping("/documents/{id}/retry") public Map<String, Object> retry(@PathVariable long id) { docs.requeue(id); return docs.get(id); }
 
     @GetMapping("/documents/{id}/file")
-    public ResponseEntity<FileSystemResource> file(@PathVariable long id) {
+    public ResponseEntity<byte[]> file(@PathVariable long id) throws java.io.IOException {
         Map<String, Object> d = docs.get(id);
+        byte[] bytes = docs.bytesIfPresent(id).orElseThrow(() -> ApiException.notFound("file of document " + id));
         return ResponseEntity.ok().contentType(MediaType.parseMediaType((String) d.get("mime")))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + d.get("filename") + "\"")
-                .body(new FileSystemResource(docs.file(id)));
+                .body(bytes);
     }
 
     @GetMapping("/batches/{id}") public Map<String, Object> batch(@PathVariable long id) { return docs.batch(id); }

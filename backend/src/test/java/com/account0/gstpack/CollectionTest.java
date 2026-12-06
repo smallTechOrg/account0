@@ -181,7 +181,7 @@ class CollectionTest extends Zer0ModeTestBase {
         assertThat(INBOX0.documentFetches.get()).isEqualTo(fetches);
         assertThat(llmCalls()).isEqualTo(llm);
         Map<String, Object> row = jdbc.queryForMap("SELECT status, message, docs_fetched FROM gst_collection_run WHERE period='2026-10' ORDER BY id DESC LIMIT 1");
-        assertThat(row).containsEntry("status", "FAILED").containsEntry("message", reason).containsEntry("docs_fetched", 0);
+        assertThat(row).containsEntry("status", "FAILED").containsEntry("message", reason).containsEntry("docs_fetched", 0L);   // BIGINT column (Postgres) -> Long
     }
 
     @Test void limitThenRerunContinues() throws Exception {

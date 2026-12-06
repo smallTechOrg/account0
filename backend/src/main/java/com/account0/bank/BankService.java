@@ -10,7 +10,6 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
 
 import java.sql.PreparedStatement;
-import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -37,7 +36,7 @@ public class BankService {
         String acct = account == null || account.isBlank() ? "Main account" : account.trim();
         try {
             GeneratedKeyHolder kh = new GeneratedKeyHolder();
-            jdbc.update(c -> { PreparedStatement ps = c.prepareStatement("INSERT INTO bank_statement(tenant_id, account_label, filename, mapping_json) VALUES (?,?,?,?)", Statement.RETURN_GENERATED_KEYS);
+            jdbc.update(c -> { PreparedStatement ps = c.prepareStatement("INSERT INTO bank_statement(tenant_id, account_label, filename, mapping_json) VALUES (?,?,?,?)", new String[]{"id"});
                 try { ps.setLong(1, Tenant.current()); ps.setString(2, acct); ps.setString(3, filename); ps.setString(4, om.writeValueAsString(m)); } catch (Exception e) { throw new IllegalStateException(e); } return ps; }, kh);
             long sid = kh.getKey().longValue();
             Map<String, Integer> seen = new HashMap<>(); int fresh = 0, dup = 0;
@@ -45,7 +44,7 @@ public class BankService {
                 String base = acct + "|" + x.date() + "|" + x.description() + "|" + x.debit() + "|" + x.credit() + "|" + x.balance();
                 int occ = seen.merge(base, 1, Integer::sum);
                 String key = DocumentService.sha256((base + "|" + occ).getBytes());
-                int n = jdbc.update("INSERT OR IGNORE INTO bank_txn(tenant_id, statement_id, account_label, txn_date, description, ref, debit_paise, credit_paise, balance_paise, dedupe_key) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                int n = jdbc.update("INSERT INTO bank_txn(tenant_id, statement_id, account_label, txn_date, description, ref, debit_paise, credit_paise, balance_paise, dedupe_key) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (tenant_id, dedupe_key) DO NOTHING",
                         Tenant.current(), sid, acct, x.date(), x.description(), x.ref(), x.debit(), x.credit(), x.balance(), key);
                 if (n == 1) fresh++; else dup++;
             }

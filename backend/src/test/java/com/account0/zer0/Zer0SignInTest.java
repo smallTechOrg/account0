@@ -54,7 +54,7 @@ class Zer0SignInTest extends Zer0ModeTestBase {
         // tenant 1 was claimed by ACCOUNT0_ZER0_DEFAULT_TENANT=acme
         assertThat(jdbc.queryForObject("SELECT zer0_slug FROM tenant WHERE id=1", String.class)).isEqualTo("acme");
         Map<String, Object> row = jdbc.queryForMap("SELECT * FROM web_session WHERE id_hash=?", WebSessions.hash(cookie));
-        assertThat(row.get("tenant_id")).isEqualTo(1);
+        assertThat(row.get("tenant_id")).isEqualTo(1L);   // BIGINT column (Postgres) -> Long
         assertThat(String.valueOf(row.get("delegation_enc"))).doesNotContain("z0d_").isNotBlank();
         assertThat(row.get("delegation_expires_at")).isNotNull();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM web_session WHERE id_hash=?", Integer.class, cookie)).isZero();   // only the hash is stored

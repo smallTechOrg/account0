@@ -34,6 +34,7 @@ class PackMonthTest {
     @Autowired TestRestTemplate rest;
     @Autowired TestSupport.FakeTransport fake;
     @Autowired JdbcTemplate jdbc;
+    @Autowired com.account0.documents.DocumentService docs;
 
     static final String OUR = FixtureGenerator.OUR_NAME, OURG = FixtureGenerator.OUR_GSTIN, BUYER = FixtureGenerator.BUYER_GSTIN, VENDOR = FixtureGenerator.VENDOR_GSTIN;
 
@@ -387,6 +388,27 @@ class PackMonthTest {
         assertThat(r.getStatusCode().value()).isEqualTo(200);
         awaitBatch(rest, r.getBody().get("batchId"));
         assertThat(byInvoiceNo(month(rest, "2026-08"), "in", "BR-1").get("directionSource")).isEqualTo("GSTIN");
+    }
+
+    /** The original-document endpoint serves the store's bytes; a stored object that is gone is a 404, not a 500. */
+    @SuppressWarnings("unchecked")
+    @Test void documentEndpointServesStoreBytesAnd404sWhenObjectIsGone() throws Exception {
+        byte[] p = canned(pdf("gone"), inv().sup("Gone Co", null).rec(OUR, OURG).no("GONE-1").date("2026-07-03").amounts("10.00", null, null, null, "10.00").json());
+        ResponseEntity<Map> r = uploadRaw(rest, "2026-07", Map.of("gone.pdf", p), "files");
+        assertThat(r.getStatusCode().value()).isEqualTo(200);
+        awaitBatch(rest, r.getBody().get("batchId"));
+        Object itemId = byInvoiceNo(month(rest, "2026-07"), "in", "GONE-1").get("id");
+        ResponseEntity<byte[]> ok = rest.getForEntity("/api/gst-pack/items/" + itemId + "/document", byte[].class);
+        assertThat(ok.getStatusCode().value()).isEqualTo(200);
+        assertThat(ok.getHeaders().getContentType().toString()).isEqualTo("application/pdf");
+        assertThat(ok.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION)).startsWith("inline").contains("gone.pdf");
+        assertThat(ok.getBody()).isEqualTo(p);
+
+        String stored = jdbc.queryForObject("SELECT d.stored_path FROM document d JOIN gst_pack_item i ON i.document_id=d.id WHERE i.id=?", String.class, ((Number) itemId).longValue());
+        docs.store().delete(com.account0.documents.DocumentStore.keyOf(stored));
+        ResponseEntity<Map> gone = rest.getForEntity("/api/gst-pack/items/" + itemId + "/document", Map.class);
+        assertThat(gone.getStatusCode().value()).isEqualTo(404);
+        assertThat(String.valueOf(gone.getBody().get("error"))).contains("not found");
     }
 
     static Map<String, byte[]> unzip(byte[] zip) throws Exception {

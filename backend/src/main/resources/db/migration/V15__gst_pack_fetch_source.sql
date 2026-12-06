@@ -8,4 +8,4 @@ UPDATE gst_pack_source SET fetch_source = 'body_render' WHERE kind = 'GMAIL' AND
 UPDATE gst_pack_source SET fetch_source = 'attachment' WHERE kind = 'GMAIL' AND attachment_id IS NOT NULL AND attachment_id <> 'body';
 
 -- Re-asked body renderings whose row switched to the vendor document.
-ALTER TABLE gst_collection_run ADD COLUMN docs_upgraded INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE gst_collection_run ADD COLUMN docs_upgraded BIGINT NOT NULL DEFAULT 0;

@@ -32,13 +32,16 @@ public class GstService {
     }
 
     /** RCM time of supply in SQL (Sec 13(3)): earlier of the payment date (entered, or first matched bank payment) and invoice date + 61 days. */
-    static final String RCM_TOS_SQL = "CASE WHEN i.direction='PURCHASE' AND COALESCE(i.reverse_charge,0)=1 THEN MIN(COALESCE(i.rcm_paid_on,'9999-12-31'), "
-            + "COALESCE((SELECT MIN(t.txn_date) FROM bank_txn t WHERE t.matched_invoice_id=i.id AND t.status='MATCHED' AND t.debit_paise>0),'9999-12-31'), date(i.invoice_date,'+61 days')) END";
+    /** (NULL when the invoice date is missing/malformed, as before: the invoice then stays in its own period.) */
+    static final String RCM_TOS_SQL = "CASE WHEN i.direction='PURCHASE' AND COALESCE(i.reverse_charge,0)=1 AND " + com.account0.common.Sql.datePlusDays("i.invoice_date", 61) + " IS NOT NULL "
+            + "THEN LEAST(COALESCE(i.rcm_paid_on,'9999-12-31'), "
+            + "COALESCE((SELECT MIN(t.txn_date) FROM bank_txn t WHERE t.matched_invoice_id=i.id AND t.status='MATCHED' AND t.debit_paise>0),'9999-12-31'), "
+            + com.account0.common.Sql.datePlusDays("i.invoice_date", 61) + ") END";
 
     /** Invoices for GSTR-3B of a period: everything by invoice month, except reverse-charge purchases, which go by their time of supply. */
     public List<Map<String, Object>> confirmed3b(String period) {
         checkPeriod(period);
-        List<Map<String, Object>> inv = jdbc.queryForList("SELECT * FROM (SELECT i.*, " + RCM_TOS_SQL + " AS rcm_tos_date FROM invoice i WHERE i.tenant_id=? AND i.status='CONFIRMED') "
+        List<Map<String, Object>> inv = jdbc.queryForList("SELECT * FROM (SELECT i.*, " + RCM_TOS_SQL + " AS rcm_tos_date FROM invoice i WHERE i.tenant_id=? AND i.status='CONFIRMED') x "
                 + "WHERE (rcm_tos_date IS NULL AND period=?) OR substr(rcm_tos_date,1,7)=? ORDER BY invoice_date, id", Tenant.current(), period, period);
         for (Map<String, Object> i : inv) i.put("lines", jdbc.queryForList("SELECT * FROM invoice_line WHERE invoice_id=? ORDER BY line_no", i.get("id")));
         return inv;
@@ -129,7 +132,7 @@ public class GstService {
         r.put("itcClaims", Map.of("rule", "A purchase document's ITC is claimed in exactly one return period: the period recorded by a filed (locked) GSTR-3B, otherwise the earliest of (a) its own period while no GSTR-2B is imported for it (provisional, from books) and (b) each GSTR-2B period in which it matched or you accepted the 2B line. Every other candidate period leaves it out.",
                 "ref", "Sec 16(2)(aa), 16(4) CGST Act; Rule 36(4)", "rows", rec));
         @SuppressWarnings("unchecked") List<String> notes = (List<String>) r.get("notes");
-        for (Map<String, Object> m : jdbc.queryForList("SELECT * FROM (SELECT i.invoice_no, i.counterparty_name, i.period, " + RCM_TOS_SQL + " AS tos FROM invoice i WHERE i.tenant_id=? AND i.status='CONFIRMED') WHERE period=? AND tos IS NOT NULL AND substr(tos,1,7)<>?", Tenant.current(), period, period))
+        for (Map<String, Object> m : jdbc.queryForList("SELECT * FROM (SELECT i.invoice_no, i.counterparty_name, i.period, " + RCM_TOS_SQL + " AS tos FROM invoice i WHERE i.tenant_id=? AND i.status='CONFIRMED') x WHERE period=? AND tos IS NOT NULL AND substr(tos,1,7)<>?", Tenant.current(), period, period))
             notes.add("Reverse-charge invoice " + m.get("invoice_no") + " (" + m.get("counterparty_name") + ") is dated in " + period + " but its time of supply is " + m.get("tos") + " (Sec 13(3): earlier of payment and invoice date + 61 days), so its RCM tax is reported in " + m.get("tos").toString().substring(0, 7) + ". Enter the payment date on the invoice if you have paid.");
         Integer bank = jdbc.queryForObject("SELECT COUNT(*) FROM bank_txn WHERE tenant_id=?", Integer.class, Tenant.current());
         if (bank != null && bank > 0)
@@ -138,7 +141,7 @@ public class GstService {
                       total_paise - COALESCE((SELECT SUM(t.debit_paise) FROM bank_txn t WHERE t.matched_invoice_id=i.id AND t.status='MATCHED'),0)
                                   - COALESCE((SELECT SUM(e.tds_paise) FROM tds_entry e WHERE e.invoice_id=i.id AND e.status='DEDUCT'),0) AS due
                     FROM invoice i WHERE tenant_id=? AND status='CONFIRMED' AND direction='PURCHASE' AND supply_type='DOMESTIC' AND doc_type='INVOICE' AND itc_eligible=1
-                      AND substr(date(invoice_date,'+180 days'),1,7)=?""", Tenant.current(), period))
+                      AND substr(DPD180,1,7)=?""".replace("DPD180", com.account0.common.Sql.datePlusDays("invoice_date", 180)), Tenant.current(), period))
                 if (((Number) m.get("due")).longValue() > 100)
                     notes.add("Rule 37: purchase " + m.get("invoice_no") + " (" + m.get("counterparty_name") + ", " + m.get("invoice_date") + ") reaches 180 days this month and your bank records show it is not fully paid. If unpaid, reverse the ITC (" + (((Number) m.get("tax")).longValue() / 100.0) + ") in 4B(2) with interest, and re-claim it in 4D(1) once paid. Not computed into the figures above — verify with your CA.");
         return r;

@@ -7,7 +7,6 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
 
 import java.sql.PreparedStatement;
-import java.sql.Statement;
 import java.util.*;
 
 /** Deterministic double-entry posting from confirmed invoices. */
@@ -84,7 +83,7 @@ public class LedgerService {
         List<Line> lines = linesFor(inv);
         GeneratedKeyHolder kh = new GeneratedKeyHolder();
         String narration = inv.get("direction") + " " + inv.get("doc_type") + " " + inv.get("invoice_no") + " — " + inv.get("counterparty_name");
-        jdbc.update(c -> { PreparedStatement ps = c.prepareStatement("INSERT INTO journal(tenant_id, entry_date, period, ref_type, ref_id, narration) VALUES (?,?,?,?,?,?)", Statement.RETURN_GENERATED_KEYS);
+        jdbc.update(c -> { PreparedStatement ps = c.prepareStatement("INSERT INTO journal(tenant_id, entry_date, period, ref_type, ref_id, narration) VALUES (?,?,?,?,?,?)", new String[]{"id"});
             ps.setLong(1, Tenant.current()); ps.setString(2, (String) inv.get("invoice_date")); ps.setString(3, (String) inv.get("period"));
             ps.setString(4, "invoice"); ps.setLong(5, ((Number) inv.get("id")).longValue()); ps.setString(6, narration); return ps; }, kh);
         long jid = kh.getKey().longValue();
@@ -109,7 +108,7 @@ public class LedgerService {
         }
         unpost(refType, refId);
         GeneratedKeyHolder kh = new GeneratedKeyHolder();
-        jdbc.update(c -> { PreparedStatement ps = c.prepareStatement("INSERT INTO journal(tenant_id, entry_date, period, ref_type, ref_id, narration) VALUES (?,?,?,?,?,?)", Statement.RETURN_GENERATED_KEYS);
+        jdbc.update(c -> { PreparedStatement ps = c.prepareStatement("INSERT INTO journal(tenant_id, entry_date, period, ref_type, ref_id, narration) VALUES (?,?,?,?,?,?)", new String[]{"id"});
             ps.setLong(1, Tenant.current()); ps.setString(2, date); ps.setString(3, date.substring(0, 7)); ps.setString(4, refType); ps.setLong(5, refId); ps.setString(6, narration); return ps; }, kh);
         long jid = kh.getKey().longValue();
         for (Line x : ls) jdbc.update("INSERT INTO journal_line(tenant_id, journal_id, account, debit_paise, credit_paise) VALUES (?,?,?,?,?)", Tenant.current(), jid, x.account(), x.debit(), x.credit());

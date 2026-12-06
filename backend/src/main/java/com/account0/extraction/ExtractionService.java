@@ -12,7 +12,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
-import java.nio.file.Files;
 import java.util.*;
 
 /** One Claude call per document → draft invoice in the review queue. */
@@ -45,7 +44,7 @@ public class ExtractionService {
         Map<String, Object> d = docs.get(documentId);
         if (!List.of("QUEUED", "EXTRACTING", "FAILED").contains(d.get("status"))) return;
         docs.setStatus(documentId, "EXTRACTING", null);
-        byte[] bytes = Files.readAllBytes(docs.file(documentId));
+        byte[] bytes = docs.bytes(documentId);
         String mime = (String) d.get("mime");
         Map<String, Object> source = Map.of("type", "base64", "media_type", mime, "data", Base64.getEncoder().encodeToString(bytes));
         Map<String, Object> docBlock = mime.equals("application/pdf") ? Map.of("type", "document", "source", source) : Map.of("type", "image", "source", source);

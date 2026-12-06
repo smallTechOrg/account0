@@ -11,7 +11,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.PreparedStatement;
-import java.sql.Statement;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -64,7 +63,7 @@ public class Zer0Tenants {
         if (id != null) return id;
         if (!"admin".equals(role)) throw new Zer0Exception.InvalidToken(notSetUp(slug));
         GeneratedKeyHolder kh = new GeneratedKeyHolder();
-        jdbc.update(c -> { PreparedStatement ps = c.prepareStatement("INSERT INTO tenant(name, zer0_slug) VALUES (?,?)", Statement.RETURN_GENERATED_KEYS);
+        jdbc.update(c -> { PreparedStatement ps = c.prepareStatement("INSERT INTO tenant(name, zer0_slug) VALUES (?,?)", new String[]{"id"});
             ps.setString(1, slug); ps.setString(2, slug); return ps; }, kh);
         long tid = kh.getKey().longValue();
         jdbc.update("INSERT INTO company_profile(tenant_id) VALUES (?)", tid);

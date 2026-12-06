@@ -19,7 +19,6 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.time.Instant;
 import java.util.*;
 import java.util.zip.ZipEntry;
@@ -57,7 +56,7 @@ public class PackZipService {
                 for (Map<String, Object> it : e.getValue()) {
                     long docId = ((Number) it.get("documentId")).longValue();
                     Map<String, Object> d = docs.get(docId);
-                    byte[] bytes = Files.readAllBytes(docs.file(docId));
+                    byte[] bytes = docs.bytes(docId);
                     String mime = (String) d.get("mime");
                     String ext = ".pdf";
                     if (!"application/pdf".equals(mime)) {
