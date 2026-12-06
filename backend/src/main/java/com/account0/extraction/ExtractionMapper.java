@@ -16,9 +16,37 @@ public final class ExtractionMapper {
     private ExtractionMapper() {}
     public static final double LOW_CONFIDENCE = 0.85;
 
-    public record Result(Map<String, Object> header, List<Map<String, Object>> lines, List<Flag> flags) {}
+    /** kind = document_kind as printed by the model; ourRole/ourRoleConfidence/skipReason are the GST-pack additions (agent.md › GST month pack). */
+    public record Result(Map<String, Object> header, List<Map<String, Object>> lines, List<Flag> flags,
+                         String kind, String ourRole, double ourRoleConfidence, String skipReason) {
+        public Result(Map<String, Object> header, List<Map<String, Object>> lines, List<Flag> flags) { this(header, lines, flags, null, null, 0, null); }
+    }
 
-    static String v(JsonNode field) {
+    /** Document kinds that are not tax invoices: skipped by the GST pack, flagged NOT_INVOICE in Review. */
+    public static final Set<String> SKIP_KINDS = Set.of("PROFORMA_INVOICE", "QUOTATION", "PURCHASE_ORDER", "STATEMENT", "PAYMENT_CONFIRMATION", "NOT_AN_INVOICE");
+    public static final Set<String> INVOICE_KINDS = Set.of("TAX_INVOICE", "CREDIT_NOTE", "DEBIT_NOTE", "BILL_OF_SUPPLY", "EXPORT_INVOICE", "FOREIGN_INVOICE", "RECEIPT");
+
+    /** Why the document is not a tax invoice, or null when it is one. Deterministic routing on the extracted kind. */
+    public static String skipReason(JsonNode j) {
+        String kind = v(j.get("document_kind"));
+        String model = text(j.get("skip_reason"));
+        if (kind != null && SKIP_KINDS.contains(kind)) return model != null ? model : fallbackReason(kind);
+        if ("RECEIPT".equals(kind) && v(j.get("invoice_no")) == null) return "Payment receipt without invoice number";
+        if ((kind == null || !INVOICE_KINDS.contains(kind)) && model != null) return model;
+        return null;
+    }
+    static String fallbackReason(String kind) {
+        return switch (kind) {
+            case "PROFORMA_INVOICE" -> "Proforma invoice — not a tax invoice";
+            case "QUOTATION" -> "Quotation — not a tax invoice";
+            case "PURCHASE_ORDER" -> "Purchase order — not a tax invoice";
+            case "STATEMENT" -> "Account statement — not a tax invoice";
+            case "PAYMENT_CONFIRMATION" -> "Payment confirmation without an invoice — not a tax invoice";
+            default -> "Not an invoice";
+        };
+    }
+
+    public static String v(JsonNode field) {
         if (field == null || field.isNull() || field.isMissingNode()) return null;
         JsonNode val = field.isObject() ? field.get("value") : field;
         if (val == null || val.isNull()) return null;
@@ -27,24 +55,32 @@ public final class ExtractionMapper {
     }
     static double c(JsonNode field) { return field != null && field.isObject() && field.has("confidence") ? field.get("confidence").asDouble(0) : 0; }
 
-    static Long paise(String s) {
+    public static Long paise(String s) {
         if (s == null) return null;
         String t = s.replaceAll("[^0-9.\\-]", "");
         if (t.isEmpty() || t.equals("-") || t.equals(".")) return null;
         try { return Money.toPaise(new BigDecimal(t)); } catch (Exception e) { return null; }
     }
 
-    public static Result map(JsonNode j, String ourGstin, String ourName) {
+    public static Result map(JsonNode j, String ourGstin, String ourName) { return map(j, ourGstin, ourName, null); }
+
+    /**
+     * forcedDirection SALE/PURCHASE = the direction was already decided elsewhere (GST pack rules, or the user):
+     * the deterministic GSTIN/name step is skipped and the counterparty is the other side of the document.
+     */
+    public static Result map(JsonNode j, String ourGstin, String ourName, String forcedDirection) {
         Map<String, Object> h = new LinkedHashMap<>();
         List<Flag> flags = new ArrayList<>();
         JsonNode sup = j.path("supplier"), rec = j.path("recipient");
         String supG = norm(v(sup.get("gstin"))), recG = norm(v(rec.get("gstin")));
         String kind = v(j.get("document_kind"));
-        if ("NOT_AN_INVOICE".equals(kind)) flags.add(Flag.error("document_kind", "NOT_INVOICE", "This document does not look like an invoice. Reject it, or fill the fields manually."));
+        if (kind != null && SKIP_KINDS.contains(kind)) flags.add(Flag.error("document_kind", "NOT_INVOICE", ("NOT_AN_INVOICE".equals(kind) ? "This document does not look like an invoice." : fallbackReason(kind) + ".") + " Reject it, or fill the fields manually."));
 
         // Direction (deterministic): who holds our GSTIN?
         String direction = null; JsonNode cp = null; String cpG = null;
-        if (ourGstin != null && ourGstin.equalsIgnoreCase(supG)) { direction = "SALE"; cp = rec; cpG = recG; }
+        if ("SALE".equals(forcedDirection)) { direction = "SALE"; cp = rec; cpG = recG; }
+        else if ("PURCHASE".equals(forcedDirection)) { direction = "PURCHASE"; cp = sup; cpG = supG; }
+        else if (ourGstin != null && ourGstin.equalsIgnoreCase(supG)) { direction = "SALE"; cp = rec; cpG = recG; }
         else if (ourGstin != null && ourGstin.equalsIgnoreCase(recG)) { direction = "PURCHASE"; cp = sup; cpG = supG; }
         else if (ourName != null && nameMatch(ourName, v(sup.get("name")))) { direction = "SALE"; cp = rec; cpG = recG; flags.add(Flag.warn("direction", "DIRECTION_BY_NAME", "Direction inferred from your company name (GSTIN not found on the invoice) — please check.")); }
         else if (ourName != null && nameMatch(ourName, v(rec.get("name")))) { direction = "PURCHASE"; cp = sup; cpG = supG; flags.add(Flag.warn("direction", "DIRECTION_BY_NAME", "Direction inferred from your company name (GSTIN not found on the invoice) — please check.")); }
@@ -113,7 +149,9 @@ public final class ExtractionMapper {
         if (cat != null) flags.add(Flag.info("category", "CATEGORY_SUGGESTED", "Category '" + cat + "' is a suggestion (" + pct(c(j.get("category_guess"))) + ") — change it if wrong."));
         String notes = text(j.get("notes"));
         if (notes != null) { h.put("notes", "Extraction note: " + notes); flags.add(Flag.warn("notes", "MODEL_NOTE", "Extractor noted: " + notes)); }
-        return new Result(h, lines, flags);
+        String role = v(j.get("our_role"));
+        role = role == null ? null : role.toUpperCase(Locale.ROOT);
+        return new Result(h, lines, flags, kind, role, c(j.get("our_role")), skipReason(j));
     }
 
     static void conf(List<Flag> flags, String field, JsonNode node, String label) {
@@ -124,8 +162,8 @@ public final class ExtractionMapper {
     static String pct(double c) { return Math.round(c * 100) + "%"; }
     static long nz(Long x) { return x == null ? 0 : x; }
     static String text(JsonNode n) { if (n == null || n.isNull()) return null; String s = n.isObject() ? v(n) : n.asText().trim(); return s == null || s.isEmpty() || s.equals("null") ? null : s; }
-    static String norm(String g) { return g == null ? null : g.toUpperCase(Locale.ROOT).replaceAll("[^0-9A-Z]", ""); }
-    static boolean nameMatch(String a, String b) {
+    public static String norm(String g) { return g == null ? null : g.toUpperCase(Locale.ROOT).replaceAll("[^0-9A-Z]", ""); }
+    public static boolean nameMatch(String a, String b) {
         if (a == null || b == null) return false;
         String x = a.toUpperCase().replaceAll("[^A-Z0-9]", ""), y = b.toUpperCase().replaceAll("[^A-Z0-9]", "");
         return !x.isEmpty() && (x.equals(y) || y.startsWith(x) || x.startsWith(y));

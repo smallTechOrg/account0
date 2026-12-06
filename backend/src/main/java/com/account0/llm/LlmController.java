@@ -28,7 +28,7 @@ public class LlmController {
         return m;
     }
 
-    /** Real, cheap round-trip (haiku) to prove key + workspace header work. Costs a fraction of a cent. */
+    /** Real, cheap round-trip through router0 (cheap model) to prove ACCOUNT0_LLM_API_KEY works. Costs a fraction of a cent. */
     @PostMapping("/ping")
     public Map<String, Object> ping() {
         Map<String, Object> m = new LinkedHashMap<>();
@@ -37,6 +37,7 @@ public class LlmController {
             LlmResponse r = gw.call(new LlmRequest(props.getCheapModel(), "key-check", null, null,
                     List.of(Map.of("type", "text", "text", "Reply with exactly: OK")), 16));
             m.put("ok", true); m.put("reply", r.text().trim()); m.put("inputTokens", r.inputTokens()); m.put("outputTokens", r.outputTokens());
+            m.put("provider", r.provider()); m.put("requestId", r.requestId());
         } catch (LlmException e) {
             m.put("ok", false); m.put("error", e.getMessage());
         }

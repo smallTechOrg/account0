@@ -91,6 +91,235 @@ Every call logged with model, purpose, tokens and USD cost; monthly running tota
 
 ## C15 Google sources [built P8, mock-tested only]
 Read-only OAuth (PKCE, single-use state; scopes gmail.readonly + drive.readonly + userinfo.email) -> Gmail label poller and Drive folder poller feeding the normal inbox pipeline. Tokens are AES-GCM encrypted at rest (key from ACCOUNT0_SECRET_KEY or a random `data/.secret-key`), never returned by any API; disconnect revokes and deletes. Without ACCOUNT0_GOOGLE_CLIENT_ID/SECRET the UI shows the STUB box with setup steps. Assumed: the raw-HTTP Gmail v1 / Drive v3 calls are written from API docs and have NOT been run against live Google. De-dup: external id (+ md5 for Drive) and file SHA-256. Polls every 10 min when connected.
+C15 stays as built and local-only; the GST month pack's Gmail path is C17 (through inbox0), not C15.
+
+## C16 GST month pack — invoices for the CA, month by month [planned P12; Gmail P14; share P16]
+The user collects every GST invoice of a month in one place and hands the month to their CA.
+Master cross-repo plan: roadmap.md › P12–P16. HOW: architecture.md › GST month pack, agent.md › GST month pack.
+
+**Month pack.** One pack per (tenant, month `YYYY-MM`). Two lists:
+- **In** — purchase invoices (we are the recipient): vendor bills, SaaS receipts/invoices, foreign invoices.
+- **Out** — sales invoices (we are the supplier).
+Each row: party name, party GSTIN, invoice no., invoice date, document type (invoice / credit note / debit note),
+taxable value, CGST / SGST / IGST / cess, total, currency (+ foreign amount and INR value), RCM / import-of-service
+marking, source (Gmail mailbox + link to the email, or Manual upload + who uploaded), collected-at, status.
+
+**Rules**
+- Month = invoice date's month (Asia/Kolkata). Fallbacks when no date can be read: the email's date (Gmail), else the
+  month the file was uploaded into. The row shows which basis was used. A file uploaded "into" November whose invoice
+  is dated 28 Oct is filed under October and the UI says so.
+- Found invoices are **included automatically**. The user can **exclude** a row (optional reason) and **restore** it.
+  Excluded rows leave the totals and the ZIP but stay visible (greyed, with the reason).
+- **Direction (In/Out) is decided per document** from the tenant's own company profile (C1), never from any
+  hard-coded company: our GSTIN printed as supplier → Out; as recipient → In; else our legal/trade name; else the AI's
+  reading of which party we are; else (Gmail only) the mailbox hint "sent by one of our mailboxes" → Out. The basis is
+  shown (GSTIN / name / AI / mailbox / you). The user can **flip** In↔Out on any row. With no basis at all the row
+  goes to **Needs direction** and stays out of totals and the ZIP until the user picks.
+- **Non-invoices are skipped with a reason**: quotations, proforma invoices, purchase orders, account statements,
+  payment confirmations without an invoice number, marketing PDFs, T&C attachments. They are listed under
+  "Skipped (not invoices)" with the reason and can be force-included by the user ("This is an invoice").
+- **Dedupe is automatic**: the same invoice arriving twice (same file, a resend, the same PDF in two mailboxes, a
+  manual upload of an already-collected invoice) is ONE row. Key = direction + counterparty (GSTIN, else normalised
+  name) + document type + normalised invoice no. (upper-case, punctuation and leading zeros stripped), or identical
+  file bytes. Extra copies are listed as additional sources of that row ("also in admin@…").
+- **Foreign currency**: currency and foreign amount as printed; INR value = INR total printed on the invoice, else
+  foreign amount × the FX rate the user enters on the row (Rule 34 rate; Account0 does not fetch rates). Rows without
+  an INR value are listed with "INR value needed" and left out of the INR totals (counted separately).
+- **RCM / import of services**: the existing C2/C3 logic marks foreign-vendor purchases (FOREIGN_VENDOR flag) and
+  counterparty rules with reverse charge; the pack shows that marking. The pack does **not** compute RCM tax.
+- **Totals & GST summary** per month: per list, Σ taxable, CGST, SGST, IGST, cess, total (INR, included rows only);
+  "GST paid" (In: CGST+SGST+IGST+cess printed on invoices) vs "GST collected" (Out), difference labelled
+  *indicative — not your GSTR-3B*; count + INR value of RCM-marked rows ("RCM tax not included"); count of rows
+  missing an INR value; count of rows needing a direction.
+- Pack rows are linked to the normal invoice drafts (C2), so the same invoices appear in the Review queue; the pack
+  never confirms tax treatment and never posts to the ledger. Excluding a pack row does not reject the draft.
+- **Download month as ZIP** (`GST-pack_<company>_<YYYY-MM>.zip`):
+  - `In/` and `Out/` — the original PDFs of included rows, renamed `YYYY-MM-DD_<Party>_<InvoiceNo>.pdf` (images
+    are wrapped into a one-page PDF; unknown date → `undated`; name collisions get `_2`, `_3`).
+  - `summary.xlsx` — tabs **In**, **Out** and **Summary** (the totals and GST summary above).
+  - `drafts/` — Account0's existing GSTR-1 JSON and GST workbook for the month (C6), only when computable, with
+    `DRAFT` in every file name; built from CONFIRMED invoices only. `README.txt` says how many pack rows are not
+    yet confirmed in Review (and therefore not in the drafts), lists rows left out (needs direction, excluded), and
+    says the drafts are not filed returns.
+- **Manual upload** (multi-file PDF/PNG/JPG/WEBP) into a month — needed now for sales invoices sent from a mailbox
+  that is not connected.
+
+**Success criteria (P12)**
+- [ ] Uploading the 9 gate fixtures into 2026-11 yields exactly the expected In/Out rows (party, invoice no., date,
+      totals to the paise), 1 USD row with "INR value needed", 1 proforma under Skipped with a reason, and the
+      re-sent duplicate shown as one row with 2 sources.
+- [ ] Flipping a row In→Out moves it and changes both lists' totals by exactly that row's amounts.
+- [ ] Excluding a row removes it from totals and the ZIP; restoring puts it back.
+- [ ] The ZIP contains `In/`, `Out/` with the expected renamed files, `summary.xlsx` whose In/Out row counts and
+      totals equal the month view, and `README.txt`.
+- [ ] A fixture invoice dated in October uploaded into November appears in October with basis "invoice date".
+
+## C17 Collect a month from Gmail (via inbox0) [planned P14]
+- **Collect month** button on the month pack (and "collect November invoices" asked of Zer0 in Slack) searches every
+  Gmail mailbox the person connected in **inbox0** (both directions: received bills and Sent sales invoices), fetches
+  only the invoice-candidate attachments (or a PDF rendering of an HTML receipt email), and feeds them through C16
+  (extraction, direction, month, dedupe). Account0 never holds Google credentials for this path.
+- **Live progress** while it runs: mailboxes searched (n/N), emails found, documents fetched, invoices extracted,
+  skipped (non-invoices), duplicates, failed — updating every ~1.5 s; finishes with a one-line summary.
+- Re-running a month is safe: sources already collected (same mailbox + message + attachment) are not fetched or
+  extracted again (no repeat LLM spend).
+- **Upgrade to the vendor PDF**: a Gmail source collected as a PDF rendering of the email body (inbox0 `source` =
+  `body_render`) is re-asked on every later Collect month. When inbox0 now returns the vendor's real document
+  (`hosted_link`, e.g. a Stripe receipt PDF from pay.stripe.com, or `attachment`) with different bytes, the row switches
+  to that document and is extracted once more (one LLM call); the user's choices on the row (excluded, In/Out picked
+  by hand, FX rate) are kept. If the vendor PDF shows a different invoice number than the email body did, the row keeps
+  the choices and gets the warning flag `UPGRADED_DOCUMENT` ("check"). Still a rendering, or the same bytes → counted as
+  already collected, no LLM call. The run reports "Upgraded to vendor PDF: N"; a row's source reads "Gmail · <mailbox> ·
+  vendor PDF (pay.stripe.com)" or "Gmail · <mailbox> · email body".
+- One running collection per (tenant, month); a second click shows the running one.
+- Allowed only when (a) the person is signed in via Zer0 (C18), (b) a Zer0 tenant admin enabled the agent link
+  account0 → inbox0 with scope `inbox0:invoices.read`, (c) the person has a role on both account0 (editor+) and
+  inbox0 (viewer+). Each failure shows a plain reason ("Ask your Zer0 admin to allow account0 to read invoices from
+  inbox0").
+
+**Success criteria (P14)**
+- [ ] With fake Gmail holding 2 mailboxes × fixture emails (incl. one in Sent, one HTML receipt, one resend in the
+      other mailbox, one proforma), `collect_month 2026-11` yields the expected rows with source = mailbox + email link,
+      progress counters ending at the expected numbers, and a second run fetching 0 documents (the HTML receipt is only
+      re-asked, still a rendering: counted as already collected, no LLM call).
+- [ ] When inbox0 then offers the HTML receipt's vendor PDF (`hosted_link`), the next run reports 1 upgraded with one
+      LLM call, the row keeps its figures and user choices and shows "vendor PDF (<host>)"; the run after that is a no-op.
+- [ ] With the agent link disabled in Zer0 the run fails with the link reason and makes no inbox0 call.
+
+## C18 Zer0 sign-in, tenants and MCP [planned P14]
+- Web sign-in is "Sign in with Google" via Zer0 (identity contract v1 part B) when `ACCOUNT0_ZER0_ISSUER` is set;
+  unset = today's local single-tenant mode without login (tenant 1).
+- **Multi-tenant**: the Zer0 `tenant` claim selects the account0 tenant (own company profile, packs, CA links). A
+  new Zer0 tenant is created in account0 the first time an account0 **admin** of that tenant signs in.
+- Roles (Zer0 `roles` for account0): **viewer** reads (month view, ZIP, `month_summary`); **editor** changes
+  (upload, collect, exclude/restore/flip, FX rate, CA links); **admin** company profile and settings. Existing
+  screens follow the same rule (GET = viewer, other methods = editor).
+- **MCP server** for Zer0 (Slack): `collect_month`, `month_summary` (architecture.md › MCP).
+
+## C19 Hosted on Cloud Run [planned P15]
+Postgres (Cloud SQL `ai-agent-db`, own database + user) replaces SQLite; documents in a GCS bucket (local dev: local
+Postgres + local folder); Terraform in the infra repo; GitHub deploy workflow like sales0/tools0; registered in Zer0
+(OIDC client + MCP server). All existing migrations still apply on a fresh Postgres database.
+
+## C20 CA share link [planned P16]
+- From a month pack the user creates a **secret link** for the CA: unguessable URL, no login, expiry (default 30
+  days, 1–90), revocable at any time. Several links per month may exist (e.g. one per CA staff). Creating and
+  revoking need **editor** or admin; the URL is shown once at creation and never again.
+- The CA sees the read-only month view (In/Out lists, totals, GST summary, sources labelled "Gmail" / "Manual" — no
+  email links, subjects, uploaders or mailbox addresses), a **PDF** link per included row (that row's original
+  file only) and a **Download ZIP** button (C16 ZIP, built live at download time).
+- Every access is logged with time, client IP, user agent and action `VIEW` (open), `DOWNLOAD` (ZIP) or `DOCUMENT`
+  (single PDF); the user sees the log per link (newest first). Client IP = the first hop of `X-Forwarded-For` (the
+  hosted service sits behind Cloud Run's front end), else the connection address.
+- An expired or revoked link shows "This link has expired — ask <company> for a new one"; unknown links show "This
+  link is not valid". Neither logs anything.
+
+**Success criteria (P16)**
+- [ ] A new link opens without login; its ZIP lists the same entries as the owner's ZIP; a row's PDF link returns
+  that row's file; a row of another month or tenant, or a non-included row, is 404.
+- [ ] The view JSON contains no mailbox address and no email link.
+- [ ] Each open / ZIP / PDF fetch appears in the log as VIEW / DOWNLOAD / DOCUMENT with the X-Forwarded-For first hop
+  and the sent User-Agent.
+- [ ] After revoke (or past expiry) the same URL returns 410 / the expired page and no data; `expiresInDays` outside
+  1–90 → 400; a viewer's create/revoke → 403.
+
+## C21 Gap hints [planned P16]
+Shown on the month page, in this order: (c) expected documents (by label), (a) recurring vendors (by party),
+(b) series gaps (by prefix, then first missing number), (d) body-only receipts (by row).
+- (a) **Recurring vendor missing**: a counterparty (GSTIN, else normalised name) with included In rows in ≥ 2 of the
+  previous 3 months and no included/excluded In row this month → "No invoice from <Party> this month (seen Aug, Sep,
+  Oct)" (months it was seen, chronological; Party = name on its latest row). Suppressed when an expected-document
+  hint (c) for this month matches that party.
+- (b) **Sales series gap**: within each Out invoice-number series (prefix = everything before the trailing number, as in
+  GSTR-1 Table 13), numbers missing between the lowest and highest this month — and between last month's highest and
+  this month's lowest — one hint per contiguous run: "INV-0043 missing between INV-0042 and INV-0044" or "INV-0043 to
+  INV-0045 missing between INV-0042 and INV-0046".
+- (c) **Expected document missing**: a per-tenant list of documents expected every month. Built in: **Google Cloud
+  tax invoice** (matches party names containing "Google Cloud India" or "Google Cloud") → "Google Cloud tax invoice for
+  <Month YYYY> not found — download it from Cloud Console → Billing → Invoices → 'All tax and statutory documents'
+  (available by the 5th working day) and upload it here." The user can disable the built-in entry (not delete it) and
+  add / disable / delete custom entries (label + names to match + optional text with `{month}`; default text "<label>
+  for <Month YYYY> not found — upload it here."). Checked only for months that have ended.
+- (d) **Body-only receipt**: an included In row whose document is only the rendered email body (no vendor PDF) and
+  whose vendor link can no longer be fetched → "<Party> <InvoiceNo>: collected from the email body only — the vendor's
+  receipt link has expired; download the PDF from the vendor's billing page if your CA needs it." Rule: the email was
+  more than 25 days old when collected, or a later finished collection (which re-tries the vendor link) still got only
+  the body. Reason: Stripe-hosted receipt links expire after about 30 days (observed HTTP 410).
+- Hints are dismissable per month (remembered); the page shows "N dismissed".
+
+**Success criteria (P16)**
+- [ ] Gate seed: November shows exactly the Cloudly recurring-vendor hint and the INV-0043 gap; October shows exactly
+  the Google Cloud expected-document hint ("…for October 2026…") and the Notion body-only hint (the Google Cloud
+  recurring-vendor hint is suppressed).
+- [ ] Dismissing a hint removes it on reload and raises the dismissed count; disabling the built-in Google Cloud entry
+  removes its October hint; a custom entry produces its hint and can be deleted; deleting the built-in entry → 400.
+
+## C22 CA's custom Excel template [planned, later]
+Upload the CA's template once; AI maps its columns to pack fields; the user confirms the mapping; the ZIP then also
+carries the filled template.
+
+## C23 Google Workspace domain-wide delegation [planned, later]
+Admin consent once for the Workspace domain; inbox0 reads an allowlist of mailboxes without per-mailbox consent.
+
+- Assumed (C16): "invoice date" month uses Asia/Kolkata (`ACCOUNT0_TIMEZONE`); a pack row's INR value for foreign
+  invoices is never computed from a fetched exchange rate.
+- Assumed (C16): pack rows reuse the invoice draft created by extraction (no second copy of the figures); the pack's
+  include/exclude/direction state lives on the pack row, and a direction flip also updates the linked draft's
+  `direction` (audited) while it is a DRAFT — on a CONFIRMED invoice the flip is refused ("Reopen it in Review first").
+- Assumed (C16): RECEIPT documents count as invoices when they print an invoice/receipt number (typical for US SaaS);
+  without one they are skipped as "payment receipt without invoice number".
+- Assumed (C16): the GST summary is a plain sum of tax printed on included rows; it is not a return figure and does
+  not apply ITC eligibility, RCM or time-of-supply rules (those stay in C6).
+- Assumed (C17): mailboxes are connected per person in inbox0; a collection searches the mailboxes of the person who
+  started it (Slack: the asker). Shared tenant-wide mailboxes come with C23.
+- Assumed (C17): search window = emails dated from 5 days before to 15 days after the month (vendors often bill on
+  the 1st for the previous month); rows land in the month of their invoice date, so neighbouring-month invoices
+  found on the way are filed in their own month.
+- Assumed (C17): at most 150 documents per collection run (`ACCOUNT0_COLLECT_MAX_DOCS`); the rest are reported as
+  "not fetched (limit)" and a re-run continues.
+- Assumed (C18): an account0 tenant is created only by an account0 admin's first sign-in; a viewer/editor of a tenant
+  that does not exist yet is refused with "account0 is not set up for <tenant> yet".
+- Assumed (C20): the CA view hides email links and mailbox addresses (shows "Gmail" / "Manual"), since the CA cannot
+  open them and they reveal internal addresses.
+- Assumed (C20): the CA's ZIP is byte-for-byte the owner's ZIP built under the link's tenant, including
+  `summary.xlsx` (with its Mailbox / Email link columns) — one ZIP, no CA variant.
+- Assumed (C20): `/api/ca/**` is rate-limited to 60 requests per minute per client IP (429 "Too many requests").
+- Assumed (C21): an expected-document hint shows only for ended months (before the current month in Asia/Kolkata)
+  that have at least one pack row of any status; a vendor's invoice counts as present when its row is INCLUDED or
+  EXCLUDED (skipped, failed, processing and needs-direction rows never count).
+- Assumed (P14, collection counters): `docsFetched` = get_invoice_document calls that returned a document; each fetched
+  document then counts once as `invoicesExtracted` (it became the document of an INCLUDED row — In, Out or
+  needs-direction), `skippedNonInvoice` (SKIPPED row), `duplicates` (same SHA-256 as a document already in the pack, no
+  extraction; or its extraction gave the dedupe key of an existing row, merged as a source) or `failed` (unsupported
+  type, checksum mismatch, extraction FAILED); `failed` also counts parts whose fetch inbox0 refused. `emailsFound` =
+  distinct (mailbox, message) candidates; `docsSkippedKnown` = parts already collected (same mailbox + message + part),
+  including body renderings that were re-asked and not upgraded; `docsUpgraded` = re-asked body renderings whose row
+  switched to the vendor document (not counted in `docsFetched` or the outcome counters).
+- Assumed (C17 upgrade): only a body source that is its row's own document is re-asked (a body rendering merged into
+  another row as a duplicate source is left alone), and not while the row is PROCESSING or its invoice is CONFIRMED.
+  The vendor PDF counts toward `ACCOUNT0_COLLECT_MAX_DOCS` after new parts. A vendor PDF whose bytes are already in the
+  pack, a refused re-fetch, or a failed extraction of the vendor PDF keep the row exactly as it was (the last two add a
+  note to the run message). Rows collected before V15 are backfilled: part `body` → `body_render`, any other Gmail part
+  → `attachment`; a GMAIL `body` source with no `fetch_source` is treated as `body_render`.
+- Assumed (P14): collected documents are extracted by the collection's own workers (≤ `ACCOUNT0_COLLECT_CONCURRENCY`
+  router0 calls in flight), not queued behind the single upload `ExtractionWorker`, so the run's counters are final when
+  it ends. A RUNNING run found at startup is marked INTERRUPTED (a re-run continues; nothing is fetched twice).
+- Assumed (P14): a refusal at the first inbox0 identity exchange (agent link off, no inbox0 role, scope) ends the run
+  FAILED with Zer0's `error_description` as the message; a refusal later in the run (delegation expired/revoked, link
+  switched off mid-run) ends it INTERRUPTED and keeps what was collected. `collect_month` returns `isError` (with the
+  same structuredContent) only for FAILED runs.
+- Assumed (P14): `month_summary` `in.count` / `out.count` = INCLUDED rows of the In / Out lists (rows missing an INR
+  value included); `in.totals` / `out.totals` / `gstSummary` are exactly the month view's. A bare month name ("November")
+  means its latest occurrence that is not in the future (Asia/Kolkata).
+- Assumed (P14): direction rule 4 (Gmail `direction_hint`) adds the warn flag `DIRECTION_MAILBOX`; the hint is stored on
+  the GMAIL source (`gst_pack_source.direction_hint`, V14). In Zer0 mode `PUT /api/company` and `PUT /api/settings/*`
+  need admin; any other non-GET `/api/**` needs editor. The sign-in state/nonce/PKCE verifier live in memory for 10 min
+  (a backend restart mid-sign-in asks the person to sign in again). Month view `stubs.collect` is the boolean `false`.
+- Assumed (P14, Zer0 typ): Zer0 ID tokens carry no `typ` (Zer0 tells them apart by `nonce`), so the sign-in ID-token
+  check accepts `typ` absent or `zer0-identity` (any other value refused); `X-Zer0-Identity` on `/mcp` still requires
+  `typ` = `zer0-identity`.
+
+## Assumptions (P9–P11, continued)
 - Assumed (P9): bank receipts/payments, TDS and payroll are posted by `ledger/PostingService` (deterministic, idempotent, audited when content changes). Only MATCHED bank lines post (unmatched/ignored lines have an unknown other side). Vendor payment: Dr Payable / Cr Bank. TDS deducted: Dr Payable (vendor) / Cr "TDS payable: <section>"; challan: Dr TDS payable / Cr "Bank / cash (challan payments)" (challans are not tied to imported bank lines). Customer receipt net of TDS: Dr Bank (received) + Dr "TDS receivable (deducted by customers)" / Cr Receivable (received + TDS); the user states the withheld TDS on the match (auto-match cannot know it, so an un-annotated short receipt is treated as a part-payment). Payroll (per employee-month, dated month-end): Dr "Expense: Salaries" gross / Cr "TDS payable: 192 Salary" / Cr "Salary payable" net; salary payment from the bank is not posted (mark such lines ignored); old-regime employees post with TDS 0 and a narration flag.
 - Assumed (P9): a cancelled sales document (issued, then cancelled) is marked by the user (`POST /api/invoices/{id}/cancel` with reason); it leaves all returns and the ledger and is counted as "cancelled" in GSTR-1 Table 13. Credit/debit notes on exports go to GSTR-1 `cdnur` with type EXPWOP/EXPWP (portal shape best-effort). QRMP: profile frequency QUARTERLY only adds a warning; figures stay monthly.
 - Assumed (P9): the UI gate stubs extraction with `ACCOUNT0_LLM_STUB_FIXTURE` (StubFixtureTransport: returns a fixed extraction JSON, spends no tokens) - never set it in normal use.

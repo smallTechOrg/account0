@@ -11,7 +11,6 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.sql.PreparedStatement;
-import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -47,7 +46,7 @@ public class ItcService {
         jdbc.update("""
                 INSERT INTO itc_2b_decision(tenant_id, period, ctin, doc_no_norm, doc_type, invoice_id, decision, reason) VALUES (?,?,?,?,?,?,?,?)
                 ON CONFLICT(tenant_id, period, ctin, doc_no_norm, doc_type) DO UPDATE SET invoice_id=excluded.invoice_id, decision=excluded.decision, reason=excluded.reason,
-                  created_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')""", Tenant.current(), d.get("period"), ctin, key, d.get("doc_type"), d.get("matched_invoice_id"), decision, reason.trim());
+                  created_at=?""", Tenant.current(), d.get("period"), ctin, key, d.get("doc_type"), d.get("matched_invoice_id"), decision, reason.trim(), com.account0.common.Timestamps.now());
         audit.record("user", "gstr2b_doc", docId, "decision", "decision", before, decision, st + " " + d.get("doc_no") + " -> invoice " + d.get("matched_invoice_id") + ": " + reason.trim());
         return Map.of("docId", docId, "decision", decision, "invoiceId", d.get("matched_invoice_id"), "reason", reason.trim());
     }
@@ -80,7 +79,7 @@ public class ItcService {
         String period = rtn.substring(2) + "-" + rtn.substring(0, 2);
         jdbc.update("DELETE FROM gstr2b_import WHERE tenant_id=? AND period=?", Tenant.current(), period);
         GeneratedKeyHolder kh = new GeneratedKeyHolder();
-        jdbc.update(c -> { PreparedStatement ps = c.prepareStatement("INSERT INTO gstr2b_import(tenant_id, period, gstin, filename) VALUES (?,?,?,?)", Statement.RETURN_GENERATED_KEYS);
+        jdbc.update(c -> { PreparedStatement ps = c.prepareStatement("INSERT INTO gstr2b_import(tenant_id, period, gstin, filename) VALUES (?,?,?,?)", new String[]{"id"});
             ps.setLong(1, Tenant.current()); ps.setString(2, period); ps.setString(3, d.path("gstin").asText(null)); ps.setString(4, filename); return ps; }, kh);
         long imp = kh.getKey().longValue();
         int n = 0;

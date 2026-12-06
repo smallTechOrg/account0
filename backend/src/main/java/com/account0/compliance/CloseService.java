@@ -48,7 +48,7 @@ public class CloseService {
                 confirmed + " confirmed, " + drafts + " still in the review queue." + (confirmed == 0 ? " Nothing confirmed for this month yet." : ""), "/review",
                 "Only confirmed invoices feed GST, TDS and the ledger. Tax treatment (B2B, export under LUT, RCM...) is always your decision."));
         // 3. duplicates
-        int dups = count("SELECT COUNT(*) FROM (SELECT 1 FROM invoice WHERE tenant_id=? AND status<>'REJECTED' AND period=? AND invoice_no IS NOT NULL GROUP BY direction, COALESCE(NULLIF(counterparty_gstin,''), counterparty_name), UPPER(REPLACE(REPLACE(invoice_no,'/',''),'-','')) HAVING COUNT(*)>1)", t, period);
+        int dups = count("SELECT COUNT(*) FROM (SELECT 1 FROM invoice WHERE tenant_id=? AND status<>'REJECTED' AND period=? AND invoice_no IS NOT NULL GROUP BY direction, COALESCE(NULLIF(counterparty_gstin,''), counterparty_name), UPPER(REPLACE(REPLACE(invoice_no,'/',''),'-','')) HAVING COUNT(*)>1) d", t, period);
         items.add(item("NO_DUPLICATES", ++s, "No duplicate invoices", dups == 0 ? "DONE" : "TODO", true, dups == 0 ? "No duplicate vendor/invoice-number pairs." : dups + " duplicate group(s).", "/invoices",
                 "A duplicate double-counts sales tax or ITC. GST filers have been penalised for ITC claimed twice on the same invoice."));
         // 4. TDS decisions
@@ -122,7 +122,7 @@ public class CloseService {
         if (state == null || state.equals("TODO")) { jdbc.update("DELETE FROM close_tick WHERE tenant_id=? AND period=? AND item_key=?", Tenant.current(), period, key); }
         else {
             if (!state.equals("DONE") && !state.equals("NA")) throw ApiException.bad("state must be DONE, NA or TODO");
-            jdbc.update("INSERT INTO close_tick(tenant_id, period, item_key, state, note) VALUES (?,?,?,?,?) ON CONFLICT(tenant_id, period, item_key) DO UPDATE SET state=excluded.state, note=excluded.note, updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')", Tenant.current(), period, key, state, note);
+            jdbc.update("INSERT INTO close_tick(tenant_id, period, item_key, state, note) VALUES (?,?,?,?,?) ON CONFLICT(tenant_id, period, item_key) DO UPDATE SET state=excluded.state, note=excluded.note, updated_at=?", Tenant.current(), period, key, state, note, com.account0.common.Timestamps.now());
         }
         audit.record("user", "close_tick", period + "|" + key, "tick", "state", null, state, note);
         return checklist(period);

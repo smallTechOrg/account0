@@ -14,7 +14,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.PreparedStatement;
-import java.sql.Statement;
 import java.util.*;
 
 /**
@@ -79,7 +78,7 @@ public class AdvanceService {
         String fpos = pos;
         jdbc.update(c -> { PreparedStatement ps = c.prepareStatement("""
                 INSERT INTO advance_receipt(tenant_id, receipt_date, period, customer_name, customer_gstin, place_of_supply, kind, supply_kind, gst_rate, gross_paise, taxable_paise, igst_paise, cgst_paise, sgst_paise, bank_txn_id, notes)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", Statement.RETURN_GENERATED_KEYS);
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", new String[]{"id"});
             Object[] v = {Tenant.current(), date, period, name, str(b.get("customer_gstin")), fpos, kind, sk, rate, gross, s[0], s[1], s[2], s[3], txnId, str(b.get("notes"))};
             for (int i = 0; i < v.length; i++) ps.setObject(i + 1, v[i]); return ps; }, kh);
         long id = kh.getKey().longValue();

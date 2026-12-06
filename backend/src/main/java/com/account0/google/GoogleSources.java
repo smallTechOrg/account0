@@ -30,7 +30,7 @@ public class GoogleSources {
         return n != null && n > 0;
     }
     private void mark(String source, String id, String filename, Object docId) {
-        jdbc.update("INSERT OR IGNORE INTO external_seen(tenant_id, source, external_id, filename, document_id) VALUES (?,?,?,?,?)", Tenant.current(), source, id, filename, docId);
+        jdbc.update("INSERT INTO external_seen(tenant_id, source, external_id, filename, document_id) VALUES (?,?,?,?,?) ON CONFLICT (tenant_id, source, external_id) DO NOTHING", Tenant.current(), source, id, filename, docId);
     }
 
     public synchronized int syncGmail() {

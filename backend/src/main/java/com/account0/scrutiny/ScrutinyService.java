@@ -15,7 +15,6 @@ import org.springframework.stereotype.Service;
 
 import java.nio.file.Files;
 import java.sql.PreparedStatement;
-import java.sql.Statement;
 import java.util.*;
 
 @Service
@@ -36,7 +35,7 @@ public class ScrutinyService {
         try {
             GeneratedKeyHolder kh = new GeneratedKeyHolder();
             String json = om.writeValueAsString(figures);
-            jdbc.update(c -> { PreparedStatement ps = c.prepareStatement("INSERT INTO filed_return(tenant_id, return_type, period, source, figures_json, confirmed, document_id) VALUES (?,?,?,?,?,?,?)", Statement.RETURN_GENERATED_KEYS);
+            jdbc.update(c -> { PreparedStatement ps = c.prepareStatement("INSERT INTO filed_return(tenant_id, return_type, period, source, figures_json, confirmed, document_id) VALUES (?,?,?,?,?,?,?)", new String[]{"id"});
                 ps.setLong(1, Tenant.current()); ps.setString(2, "GSTR3B"); ps.setString(3, period); ps.setString(4, source); ps.setString(5, json); ps.setInt(6, confirmed ? 1 : 0);
                 if (documentId == null) ps.setNull(7, java.sql.Types.INTEGER); else ps.setLong(7, documentId); return ps; }, kh);
             long id = kh.getKey().longValue();

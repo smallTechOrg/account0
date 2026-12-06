@@ -16,7 +16,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.PreparedStatement;
-import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
@@ -75,7 +74,7 @@ public class InvoiceService {
         for (var e : h.entrySet()) { cols.add(e.getKey()); vals.add(e.getValue()); }
         String sql = "INSERT INTO invoice(" + String.join(",", cols) + ") VALUES (" + String.join(",", Collections.nCopies(cols.size(), "?")) + ")";
         GeneratedKeyHolder kh = new GeneratedKeyHolder();
-        jdbc.update(c -> { PreparedStatement ps = c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+        jdbc.update(c -> { PreparedStatement ps = c.prepareStatement(sql, new String[]{"id"});
             for (int i = 0; i < vals.size(); i++) ps.setObject(i + 1, vals.get(i)); return ps; }, kh);
         return kh.getKey().longValue();
     }
@@ -87,7 +86,7 @@ public class InvoiceService {
             Map<String, Object> ln = new LinkedHashMap<>();
             for (String f : LINE_FIELDS) ln.put(f, raw.get(f));
             jdbc.update("INSERT INTO invoice_line(tenant_id, invoice_id, line_no, description, hsn_sac, uqc, quantity, gst_rate, taxable_paise, cgst_paise, sgst_paise, igst_paise, cess_paise) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    Tenant.current(), id, n++, ln.get("description"), ln.get("hsn_sac"), ln.get("uqc"), str(ln.get("quantity")), InvoiceChecks.cleanRate(str(ln.get("gst_rate"))),
+                    Tenant.current(), id, n++, str(ln.get("description")), str(ln.get("hsn_sac")), str(ln.get("uqc")), str(ln.get("quantity")), InvoiceChecks.cleanRate(str(ln.get("gst_rate"))),
                     n0(ln.get("taxable_paise")), n0(ln.get("cgst_paise")), n0(ln.get("sgst_paise")), n0(ln.get("igst_paise")), n0(ln.get("cess_paise")));
         }
     }
@@ -144,7 +143,7 @@ public class InvoiceService {
         String key = h.get("counterparty_gstin") != null ? "counterparty_gstin" : "counterparty_name";
         Object kv = h.get(key);
         if (kv == null) return List.of();
-        List<Long> d = jdbc.queryForList("SELECT id FROM invoice WHERE tenant_id=? AND id<>? AND status<>'REJECTED' AND direction IS ? AND invoice_no=? AND " + key + "=?",
+        List<Long> d = jdbc.queryForList("SELECT id FROM invoice WHERE tenant_id=? AND id<>? AND status<>'REJECTED' AND direction IS NOT DISTINCT FROM ? AND invoice_no=? AND " + key + "=?",
                 Long.class, Tenant.current(), id, h.get("direction"), h.get("invoice_no"), kv);
         return d.isEmpty() ? List.of() : List.of(Flag.error("invoice_no", "DUPLICATE", "Same invoice number from the same party already exists: invoice #" + d.get(0) + ". Reject one of them."));
     }
@@ -294,6 +293,7 @@ public class InvoiceService {
             if (x instanceof String s) { s = s.trim(); x = s.isEmpty() ? null : s; }
             if (x instanceof Boolean b) x = b ? 1 : 0;
             if (NUMERIC.contains(f) && x != null) x = num(x);
+            else if (x instanceof Number n) x = n instanceof java.math.BigDecimal bd ? bd.toPlainString() : n.toString();   // TEXT column (e.g. a JSON number for place_of_supply)
             if (f.endsWith("_paise") && x == null) x = 0L;
             if (f.equals("counterparty_gstin") && x != null) x = x.toString().toUpperCase(Locale.ROOT).replaceAll("\\s", "");
             if (f.equals("supply_type") && x != null) {

@@ -2,7 +2,7 @@
 # P10: fixes from the independent tax-correctness audit (no LLM spend).
 source "$(dirname "$0")/lib.sh"
 [ "${SKIP_UNIT:-}" = "1" ] || run_unit_tests
-export ACCOUNT0_ANTHROPIC_API_KEY="${ACCOUNT0_ANTHROPIC_API_KEY:-stub-not-a-real-key}"
+export ACCOUNT0_LLM_API_KEY="${ACCOUNT0_LLM_API_KEY:-stub-not-a-real-key}"
 boot_backend
 python3 "$ROOT/scripts/gate_p10.py" "$BASE" || { tail -30 "$GATE_DATA/app.log"; fail "P10 flow"; }
 if [ -d "$ROOT/frontend/.next-gate" ]; then

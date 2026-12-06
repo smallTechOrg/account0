@@ -266,7 +266,7 @@ public class LearnService {
     }
     public Map<String, Object> diyMark(String period, String key, boolean doneFlag) {
         if (!List.of("CLOSE", "GSTR1", "GSTR2B", "GSTR3B", "PAY", "FILE3B", "RECORD", "TDS").contains(key)) throw ApiException.bad("unknown step " + key);
-        jdbc.update("INSERT INTO diy_progress(tenant_id, period, step_key, done) VALUES (?,?,?,?) ON CONFLICT(tenant_id, period, step_key) DO UPDATE SET done=excluded.done, updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')", Tenant.current(), period, key, doneFlag ? 1 : 0);
+        jdbc.update("INSERT INTO diy_progress(tenant_id, period, step_key, done) VALUES (?,?,?,?) ON CONFLICT(tenant_id, period, step_key) DO UPDATE SET done=excluded.done, updated_at=?", Tenant.current(), period, key, doneFlag ? 1 : 0, com.account0.common.Timestamps.now());
         return diy(period);
     }
 

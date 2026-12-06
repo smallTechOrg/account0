@@ -30,7 +30,7 @@ public class GoogleAuthService {
     public String authUrl() {
         if (!configured()) throw new ApiException(org.springframework.http.HttpStatus.CONFLICT, "Google is not configured. Add ACCOUNT0_GOOGLE_CLIENT_ID and ACCOUNT0_GOOGLE_CLIENT_SECRET to .env and restart.");
         String state = rnd(24), verifier = rnd(48);
-        jdbc.update("DELETE FROM oauth_state WHERE created_at < strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 hour')");
+        jdbc.update("DELETE FROM oauth_state WHERE created_at < ?", com.account0.common.Timestamps.format(Instant.now().minusSeconds(3600)));
         jdbc.update("INSERT INTO oauth_state(state, code_verifier) VALUES (?,?)", state, verifier);
         try {
             String challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII)));
@@ -58,8 +58,8 @@ public class GoogleAuthService {
     private void store(GoogleTransport.Tokens t, String email) {
         jdbc.update("""
                 INSERT INTO oauth_token(tenant_id, provider, account_email, access_token_enc, refresh_token_enc, expires_at, scope) VALUES (?,?,?,?,?,?,?)
-                ON CONFLICT(tenant_id, provider) DO UPDATE SET account_email=COALESCE(excluded.account_email, account_email), access_token_enc=excluded.access_token_enc,
-                  refresh_token_enc=COALESCE(excluded.refresh_token_enc, refresh_token_enc), expires_at=excluded.expires_at, scope=excluded.scope""",
+                ON CONFLICT(tenant_id, provider) DO UPDATE SET account_email=COALESCE(excluded.account_email, oauth_token.account_email), access_token_enc=excluded.access_token_enc,
+                  refresh_token_enc=COALESCE(excluded.refresh_token_enc, oauth_token.refresh_token_enc), expires_at=excluded.expires_at, scope=excluded.scope""",
                 Tenant.current(), "google", email, crypto.encrypt(t.accessToken()), crypto.encrypt(t.refreshToken()), Instant.now().plusSeconds(t.expiresInSeconds()).toString(), t.scope());
     }
 

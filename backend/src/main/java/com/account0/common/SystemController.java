@@ -23,13 +23,25 @@ public class SystemController {
     public Map<String, Object> health() {
         Map<String, Object> m = new LinkedHashMap<>();
         Integer one = jdbc.queryForObject("SELECT 1", Integer.class);
-        String schema = jdbc.queryForObject("SELECT MAX(CAST(version AS INTEGER)) FROM flyway_schema_history WHERE success=1", String.class);
+        String schema = jdbc.queryForObject("SELECT CAST(MAX(CAST(version AS INTEGER)) AS TEXT) FROM flyway_schema_history WHERE success", String.class);
         m.put("status", one != null && one == 1 ? "UP" : "DOWN");
-        m.put("db", "sqlite");
+        m.put("db", dbKind());
         m.put("schemaVersion", schema);
         m.put("llmKeyConfigured", llm.isConfigured());
-        m.put("llmWorkspaceConfigured", llm.getWorkspaceId() != null && !llm.getWorkspaceId().isBlank());
+        m.put("llmProvider", "router0");
         return m;
+    }
+
+    private volatile String dbKind;
+
+    /** "postgres" on PostgreSQL (from the JDBC metadata product name, lowercased); other engines report their own name. */
+    private String dbKind() {
+        if (dbKind == null) {
+            String product = jdbc.execute((java.sql.Connection c) -> c.getMetaData().getDatabaseProductName());
+            String p = product == null ? "unknown" : product.toLowerCase(java.util.Locale.ROOT);
+            dbKind = p.startsWith("postgres") ? "postgres" : p;
+        }
+        return dbKind;
     }
 
     @GetMapping("/api/settings")

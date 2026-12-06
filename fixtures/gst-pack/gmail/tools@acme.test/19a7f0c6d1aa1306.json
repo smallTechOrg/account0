@@ -1,0 +1,16 @@
+{
+  "thread_id" : "19a7f0c6d1aa1306",
+  "labels" : [ "INBOX", "CATEGORY_PROMOTIONS" ],
+  "date" : "2026-11-20T08:00:00+05:30",
+  "from" : "Pixelforge Design Studio <hello@pixelforge.example>",
+  "to" : "tools@acme.test",
+  "subject" : "Fresh ideas for your winter campaigns",
+  "snippet" : "Our winter lookbook is here: 12 new brand identity ideas, workshop dates and a studio tour.",
+  "html" : "<html><body><h1>Winter lookbook 2026</h1><p>Twelve new brand identity ideas, workshop dates and a studio tour. See the attached lookbook.</p></body></html>",
+  "attachments" : [ {
+    "part_id" : "2",
+    "filename" : "pixelforge-winter-lookbook-2026.pdf",
+    "mime" : "application/pdf",
+    "file" : "attachments/pixelforge-winter-lookbook-2026.pdf"
+  } ]
+}

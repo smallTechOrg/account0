@@ -1,0 +1,15 @@
+{
+  "thread_id" : "19a6d93e5f210f04",
+  "labels" : [ "INBOX" ],
+  "date" : "2026-11-15T12:20:00+05:30",
+  "from" : "Pixelforge Design Studio <studio@pixelforge.example>",
+  "to" : "tools@acme.test",
+  "subject" : "Proforma invoice PF/PI/2026/044 - brand refresh",
+  "snippet" : "Attached is the proforma invoice for the brand refresh as discussed. Final tax invoice on delivery.",
+  "attachments" : [ {
+    "part_id" : "2",
+    "filename" : "PF-PI-2026-044.pdf",
+    "mime" : "application/pdf",
+    "file" : "attachments/08-proforma-pixelforge.pdf"
+  } ]
+}
