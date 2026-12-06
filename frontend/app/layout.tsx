@@ -2,6 +2,7 @@ import "./globals.css";
 import type { ReactNode } from "react";
 import { ToastHost } from "@/lib/ToastHost";
 import { AccountMenu } from "@/lib/AccountMenu";
+import { AppChrome } from "./AppChrome";
 
 export const metadata = { title: "Account0", description: "Local-first back-office & compliance co-pilot" };
 
@@ -19,20 +20,23 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body>
-        <div className="shell">
-          <nav className="side">
-            <div className="brand">Account0</div>
-            <AccountMenu />
-            {NAV.map(([g, items]) => (
-              <div key={g}>
-                <div className="grp">{g}</div>
-                {items.map(([href, label]) => <a key={href} href={href}>{label}</a>)}
-              </div>
-            ))}
-          </nav>
-          <main>{children}</main>
-          <ToastHost />
-        </div>
+        <AppChrome
+          toasts={<ToastHost />}
+          nav={
+            <nav className="side">
+              <div className="brand">Account0</div>
+              <AccountMenu />
+              {NAV.map(([g, items]) => (
+                <div key={g}>
+                  <div className="grp">{g}</div>
+                  {items.map(([href, label]) => <a key={href} href={href}>{label}</a>)}
+                </div>
+              ))}
+            </nav>
+          }
+        >
+          {children}
+        </AppChrome>
       </body>
     </html>
   );

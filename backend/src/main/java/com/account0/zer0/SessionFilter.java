@@ -20,7 +20,8 @@ import java.util.Set;
  * Zer0 mode only (local mode: does nothing — tenant 1, no login, as before P14). Resolves the {@code account0_session}
  * cookie into tenant + person + role for the request and enforces C18 roles on {@code /api/**}: GET/HEAD = viewer,
  * other methods = editor, company profile / settings writes = admin. {@code /health}, {@code /api/auth/*},
- * {@code /auth/zer0/*} and {@code /mcp} (own bearer + identity checks) are open.
+ * {@code /auth/zer0/*} and {@code /mcp} (own bearer + identity checks) are open; {@code /api/ca/**} (P16 CA share links)
+ * is public and never reads the session cookie.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 50)
@@ -37,6 +38,9 @@ public class SessionFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain) throws ServletException, IOException {
         if (!props.enabled()) { chain.doFilter(req, res); return; }
         String path = req.getRequestURI().substring(req.getContextPath().length());
+        // P16 (C20): the public CA share-link API needs no session; any cookie is ignored there and the tenant comes
+        // from the link (CaController runs as the link's tenant).
+        if (path.equals("/api/ca") || path.startsWith("/api/ca/")) { chain.doFilter(req, res); return; }
         WebSessions.Session s = sessions.find(WebSessions.cookieValue(req, WebSessions.COOKIE));
         try {
             if (s != null) {

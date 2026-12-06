@@ -203,23 +203,56 @@ Postgres + local folder); Terraform in the infra repo; GitHub deploy workflow li
 
 ## C20 CA share link [planned P16]
 - From a month pack the user creates a **secret link** for the CA: unguessable URL, no login, expiry (default 30
-  days, 1–90), revocable at any time. Several links per month may exist (e.g. one per CA staff).
-- The CA sees the read-only month view (In/Out lists, totals, GST summary, sources without email links) and a
-  **Download ZIP** button (C16 ZIP, built live at download time).
-- Every open and download is logged (time, IP, user agent, action); the user sees the log per link.
-- An expired or revoked link shows "This link has expired — ask <company> for a new one" and logs nothing else.
+  days, 1–90), revocable at any time. Several links per month may exist (e.g. one per CA staff). Creating and
+  revoking need **editor** or admin; the URL is shown once at creation and never again.
+- The CA sees the read-only month view (In/Out lists, totals, GST summary, sources labelled "Gmail" / "Manual" — no
+  email links, subjects, uploaders or mailbox addresses), a **PDF** link per included row (that row's original
+  file only) and a **Download ZIP** button (C16 ZIP, built live at download time).
+- Every access is logged with time, client IP, user agent and action `VIEW` (open), `DOWNLOAD` (ZIP) or `DOCUMENT`
+  (single PDF); the user sees the log per link (newest first). Client IP = the first hop of `X-Forwarded-For` (the
+  hosted service sits behind Cloud Run's front end), else the connection address.
+- An expired or revoked link shows "This link has expired — ask <company> for a new one"; unknown links show "This
+  link is not valid". Neither logs anything.
 
 **Success criteria (P16)**
-- [ ] A new link opens without login and downloads a ZIP identical in content to the owner's ZIP.
-- [ ] After revoke (or past expiry) the same URL returns the expired page and no data; the log shows each open with IP + UA.
+- [ ] A new link opens without login; its ZIP lists the same entries as the owner's ZIP; a row's PDF link returns
+  that row's file; a row of another month or tenant, or a non-included row, is 404.
+- [ ] The view JSON contains no mailbox address and no email link.
+- [ ] Each open / ZIP / PDF fetch appears in the log as VIEW / DOWNLOAD / DOCUMENT with the X-Forwarded-For first hop
+  and the sent User-Agent.
+- [ ] After revoke (or past expiry) the same URL returns 410 / the expired page and no data; `expiresInDays` outside
+  1–90 → 400; a viewer's create/revoke → 403.
 
 ## C21 Gap hints [planned P16]
-- **Recurring vendor missing**: a counterparty with included In rows in ≥ 2 of the previous 3 months and none this
-  month → "No invoice from <Party> this month (seen Aug, Sep, Oct)".
-- **Sales series gap**: within each Out invoice-number series (prefix = everything before the trailing number, as in
+Shown on the month page, in this order: (c) expected documents (by label), (a) recurring vendors (by party),
+(b) series gaps (by prefix, then first missing number), (d) body-only receipts (by row).
+- (a) **Recurring vendor missing**: a counterparty (GSTIN, else normalised name) with included In rows in ≥ 2 of the
+  previous 3 months and no included/excluded In row this month → "No invoice from <Party> this month (seen Aug, Sep,
+  Oct)" (months it was seen, chronological; Party = name on its latest row). Suppressed when an expected-document
+  hint (c) for this month matches that party.
+- (b) **Sales series gap**: within each Out invoice-number series (prefix = everything before the trailing number, as in
   GSTR-1 Table 13), numbers missing between the lowest and highest this month — and between last month's highest and
-  this month's lowest — → "INV-0043 missing between INV-0042 and INV-0044".
-- Hints are dismissable per month (remembered).
+  this month's lowest — one hint per contiguous run: "INV-0043 missing between INV-0042 and INV-0044" or "INV-0043 to
+  INV-0045 missing between INV-0042 and INV-0046".
+- (c) **Expected document missing**: a per-tenant list of documents expected every month. Built in: **Google Cloud
+  tax invoice** (matches party names containing "Google Cloud India" or "Google Cloud") → "Google Cloud tax invoice for
+  <Month YYYY> not found — download it from Cloud Console → Billing → Invoices → 'All tax and statutory documents'
+  (available by the 5th working day) and upload it here." The user can disable the built-in entry (not delete it) and
+  add / disable / delete custom entries (label + names to match + optional text with `{month}`; default text "<label>
+  for <Month YYYY> not found — upload it here."). Checked only for months that have ended.
+- (d) **Body-only receipt**: an included In row whose document is only the rendered email body (no vendor PDF) and
+  whose vendor link can no longer be fetched → "<Party> <InvoiceNo>: collected from the email body only — the vendor's
+  receipt link has expired; download the PDF from the vendor's billing page if your CA needs it." Rule: the email was
+  more than 25 days old when collected, or a later finished collection (which re-tries the vendor link) still got only
+  the body. Reason: Stripe-hosted receipt links expire after about 30 days (observed HTTP 410).
+- Hints are dismissable per month (remembered); the page shows "N dismissed".
+
+**Success criteria (P16)**
+- [ ] Gate seed: November shows exactly the Cloudly recurring-vendor hint and the INV-0043 gap; October shows exactly
+  the Google Cloud expected-document hint ("…for October 2026…") and the Notion body-only hint (the Google Cloud
+  recurring-vendor hint is suppressed).
+- [ ] Dismissing a hint removes it on reload and raises the dismissed count; disabling the built-in Google Cloud entry
+  removes its October hint; a custom entry produces its hint and can be deleted; deleting the built-in entry → 400.
 
 ## C22 CA's custom Excel template [planned, later]
 Upload the CA's template once; AI maps its columns to pack fields; the user confirms the mapping; the ZIP then also
@@ -248,6 +281,12 @@ Admin consent once for the Workspace domain; inbox0 reads an allowlist of mailbo
   that does not exist yet is refused with "account0 is not set up for <tenant> yet".
 - Assumed (C20): the CA view hides email links and mailbox addresses (shows "Gmail" / "Manual"), since the CA cannot
   open them and they reveal internal addresses.
+- Assumed (C20): the CA's ZIP is byte-for-byte the owner's ZIP built under the link's tenant, including
+  `summary.xlsx` (with its Mailbox / Email link columns) — one ZIP, no CA variant.
+- Assumed (C20): `/api/ca/**` is rate-limited to 60 requests per minute per client IP (429 "Too many requests").
+- Assumed (C21): an expected-document hint shows only for ended months (before the current month in Asia/Kolkata)
+  that have at least one pack row of any status; a vendor's invoice counts as present when its row is INCLUDED or
+  EXCLUDED (skipped, failed, processing and needs-direction rows never count).
 - Assumed (P14, collection counters): `docsFetched` = get_invoice_document calls that returned a document; each fetched
   document then counts once as `invoicesExtracted` (it became the document of an INCLUDED row — In, Out or
   needs-direction), `skippedNonInvoice` (SKIPPED row), `duplicates` (same SHA-256 as a document already in the pack, no

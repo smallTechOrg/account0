@@ -16,9 +16,10 @@ public class PackViewService {
     private final CompanyService company;
     private final ObjectMapper om;
     private final CollectionRuns runs;
+    private final GapHintService hints;
 
-    public PackViewService(PackRepository repo, CompanyService company, ObjectMapper om, CollectionRuns runs) {
-        this.repo = repo; this.company = company; this.om = om; this.runs = runs;
+    public PackViewService(PackRepository repo, CompanyService company, ObjectMapper om, CollectionRuns runs, GapHintService hints) {
+        this.repo = repo; this.company = company; this.om = om; this.runs = runs; this.hints = hints;
     }
 
     static final List<String> MONEY = List.of("taxablePaise", "cgstPaise", "sgstPaise", "igstPaise", "cessPaise", "totalPaise");
@@ -80,11 +81,10 @@ public class PackViewService {
         view.put("gstSummary", map("paidPaise", paid, "collectedPaise", collected, "differencePaise", collected - paid,
                 "rcm", map("count", rcmCount, "inrValuePaise", rcmValue), "missingInr", map("count", missing), "needsDirection", map("count", needsCount)));
         view.put("latestCollection", runs.latest(period));
-        view.put("hints", List.of());
-        view.put("stubs", map(
-                "collect", false,   // P14: Collect month is built (CollectionService)
-                "share", map("stub", true, "label", "Share with CA", "comingIn", "P16"),
-                "hints", map("stub", true, "label", "Gap hints", "comingIn", "P16")));
+        GapHintService.Result h = hints.forMonth(period);   // C21 (P16)
+        view.put("hints", h.hints().stream().map(GapHintService.Hint::json).toList());
+        view.put("hintsDismissed", h.dismissed());
+        view.put("stubs", map("collect", false, "share", false, "hints", false));   // P16: everything built
         return view;
     }
 

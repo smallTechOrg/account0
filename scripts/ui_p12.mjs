@@ -112,13 +112,20 @@ try {
     pass("collect panel visible, Collect month enabled");
   }
 
-  for (const [id, phase] of [["stub-share", "P16"], ["stub-hints", "P16"]]) {
-    const el = page.locator(`[data-testid=${id}]`).first();
-    await el.waitFor({ state: "visible" });
-    const t = squash(await el.innerText());
-    assert.ok(t.includes(`Coming in ${phase}`), `${id} labelled "Coming in ${phase}", got "${t}"`);
-    pass(`${id} visible, labelled "Coming in ${phase}"`);
+  // Share with CA and Gap hints are real since P16: the panels replace the old "Coming in P16" stubs
+  for (const id of ["share-panel", "hints-panel"]) {
+    await page.locator(`[data-testid=${id}]`).first().waitFor({ state: "visible" });
+    pass(`${id} visible`);
   }
+  await page.locator("[data-testid=share-create]").first().waitFor({ state: "visible" });
+  pass("share-create button visible");
+  for (const id of ["stub-share", "stub-hints"]) {
+    assert.equal(await page.locator(`[data-testid=${id}]`).count(), 0, `${id} no longer rendered`);
+    pass(`${id} absent`);
+  }
+  body = await bodyText();
+  assert.ok(!body.includes("Coming in P16"), 'no "Coming in P16" label left on the page');
+  pass('no "Coming in P16" label on the page');
   assert.deepEqual(pageErrors, [], "no uncaught page errors");
   pass("no uncaught page errors");
 } catch (e) {

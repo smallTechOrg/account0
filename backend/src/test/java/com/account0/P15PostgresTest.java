@@ -25,13 +25,13 @@ class P15PostgresTest {
     @Autowired TestRestTemplate rest;
     @Autowired JdbcTemplate jdbc;
 
-    @Test void healthReportsPostgresAndAllMigrationsV1toV16() {
+    @Test void healthReportsPostgresAndAllMigrationsV1toV17() {
         Map<?, ?> h = rest.getForObject("/health", Map.class);
         assertThat(h.get("status")).isEqualTo("UP");
         assertThat(h.get("db")).isEqualTo("postgres");
-        assertThat(h.get("schemaVersion")).isEqualTo("16");
+        assertThat(h.get("schemaVersion")).isEqualTo("17");
         List<String> versions = jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank", String.class);
-        assertThat(versions).containsExactlyElementsOf(IntStream.rangeClosed(1, 16).mapToObj(String::valueOf).toList());
+        assertThat(versions).containsExactlyElementsOf(IntStream.rangeClosed(1, 17).mapToObj(String::valueOf).toList());
     }
 
     @Test void columnDefaultsKeepTheTextTimestampFormatAndIdsAreIdentities() {

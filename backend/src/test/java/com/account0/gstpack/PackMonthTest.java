@@ -156,10 +156,11 @@ class PackMonthTest {
         assertThat((Map<String, Object>) gs.get("missingInr")).containsEntry("count", 1);
         assertThat((Map<String, Object>) gs.get("needsDirection")).containsEntry("count", 1);
         assertThat(v.get("latestCollection")).isNull();
-        // P14: Collect month is real now (stubs.collect = false); Share with CA and Gap hints stay labelled stubs (P16)
+        // P16: Collect month, Share with CA and Gap hints are all built (every stub false); hints are a list
         Map<String, Object> stubs = (Map<String, Object>) v.get("stubs");
-        assertThat(stubs.get("collect")).isEqualTo(false);
-        assertThat(String.valueOf(stubs)).contains("Share with CA").contains("Gap hints").contains("P16");
+        assertThat(stubs).containsEntry("collect", false).containsEntry("share", false).containsEntry("hints", false);
+        assertThat(v.get("hints")).isInstanceOf(List.class);
+        assertThat(v.get("hintsDismissed")).isEqualTo(0);
 
         // months list
         List<Map<String, Object>> months = rest.getForObject("/api/gst-pack/months", List.class);

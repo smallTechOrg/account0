@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { inr } from "@/lib/format";
 import { docTypeLabel, gmailSourceTitle, isValidFxRate, itemBadges, needsFx, packUrl, periodBasisLabel, safeHttpUrl, sourceLabel, sourceTimeLabel, sourcesSummary } from "@/lib/gstpack";
-import type { PackItem, PackSource, Stub } from "@/lib/gstpack";
+import type { PackItem, PackSource } from "@/lib/gstpack";
 
 export type RowActions = {
   exclude: (it: PackItem) => void;
@@ -12,20 +12,6 @@ export type RowActions = {
   retry: (it: PackItem) => void;
   fx: (it: PackItem, rate: string) => Promise<void>;
 };
-
-/** Badge for a labelled, non-functional stub. */
-export function ComingBadge({ comingIn }: { comingIn: string }) {
-  return <span className="pill warn pack-coming">STUB · Coming in {comingIn}</span>;
-}
-
-export function StubButton({ testid, stub }: { testid: string; stub: Stub }) {
-  return (
-    <span className="pack-stub-btn" data-testid={testid} title="Not built yet">
-      <button disabled aria-disabled="true" title="Not built yet">{stub.label}</button>
-      <ComingBadge comingIn={stub.comingIn} />
-    </span>
-  );
-}
 
 function Sources({ sources }: { sources: PackSource[] }) {
   const list = sources ?? [];

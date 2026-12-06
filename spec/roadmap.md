@@ -181,26 +181,38 @@ not gate them beyond compile/boot — except that their migrations must keep app
 
 ## P16 — CA share link + gap hints (account0)
 - Goal: the user sends the CA a link; the CA opens the month and downloads the ZIP without logging in; the user sees
-  who opened it and revokes it; the month page warns about missing vendor invoices and sales-number gaps.
-- Slices (disjoint):
+  who opened it (view / ZIP / single PDF) and revokes it; the month page warns about missing vendor invoices, sales-number
+  gaps, expected documents (Google Cloud built in) and body-only receipts whose vendor link has expired.
+- Slices (disjoint; contract = architecture.md › GST month pack, P16 rows):
   | Slice | Owns | Depends on |
   |---|---|---|
-  | `share-backend` | `db/migration/V17__ca_share.sql`, `gstpack/ShareLinkService.java`, `gstpack/CaController.java`, rate limiter | — |
-  | `hints-backend` | `gstpack/GapHintService.java`, dismiss endpoint in `gstpack/PackController.java` (only the `hints` field + dismiss route) | `V17` table `gst_pack_hint_dismissal` (contract above) |
-  | `share-ui` | `frontend/app/gst-pack/SharePanel.tsx`, `frontend/app/ca/[token]/page.tsx` | API contract |
-  | `hints-ui` | `frontend/app/gst-pack/HintsPanel.tsx` | API contract |
-  | `gate-p16` | `scripts/p16/seed-packs.sql` (4 months of pack rows for tenant 1: vendor "Cloudly" in Aug–Oct but not Nov; Out series INV-0040..0046 with 0043 missing), `scripts/gate-p16.sh`, `scripts/gate_p16.py`, `scripts/ui_p16.mjs` | contracts only |
-- Gate: `./scripts/gate-p16.sh` = unit tests + boot on fresh local Postgres + seed → `gate_p16.py`: hints for 2026-11
-  are exactly ["No invoice from Cloudly this month (seen Aug, Sep, Oct)", "INV-0043 missing between INV-0042 and
-  INV-0044"]; dismiss one → gone; create link (expiry 30 d) → `GET /api/ca/{token}` 200 without cookie, content
-  equals the owner's month view minus email links; ZIP bytes list = owner's ZIP list; 2 accesses logged with the
-  sent User-Agent; revoke → 410 and no new data; a link created with `expiresInDays=1` and the clock moved
-  (`ACCOUNT0_CLOCK_OFFSET_DAYS=2`, test-only setting refused when `ACCOUNT0_PUBLIC_URL` is https) → 410 →
-  `node scripts/ui_p16.mjs` opens `/ca/<token>` and asserts the company name, In total and the Download button. No
-  LLM spend (no LLM in this phase).
+  | `share-backend` | foundation: `db/migration/V17__ca_share.sql` (all four tables), `common/AppClock.java` (+ offset refusal), `/health` schemaVersion 17 + P15 test/gate expecting V1..V17; `gstpack/ShareLinkService.java`, `gstpack/CaController.java` (incl. `items/{id}/document`, headers, X-Forwarded-For IP), rate limiter, `SessionFilter` `/api/ca/**` carve-out | — |
+  | `hints-backend` | `gstpack/GapHintService.java`, `gstpack/ExpectedDocs*` (built-in + CRUD routes), `hints`/`hintsDismissed`/`stubs` in the month view, dismiss route | V17 + `AppClock` (by contract; built in parallel) |
+  | `frontend` | `frontend/app/gst-pack/SharePanel.tsx`, `HintsPanel.tsx` (incl. Expected documents editor), stub removal in `gst-pack/page.tsx`, `frontend/app/ca/[token]/page.tsx` | API contract |
+  | `gate-p16` | `scripts/p16/seed-packs.sql`, `scripts/gate-p16.sh`, `scripts/gate_p16.py`, `scripts/ui_p16.mjs` | contracts only |
+- Gate: `./scripts/gate-p16.sh` (no LLM spend) = unit tests + boot on fresh local Postgres + seed (tenant 1, "Acme
+  Analytics Pvt Ltd": In "Cloudly Software Pvt Ltd" INCLUDED Aug/Sep/Oct 2026; In "Google Cloud India Pvt Ltd"
+  invoice Aug, Sep, Nov, not Oct; Oct Out INV-0036..0039 and In "Notion Labs Inc" from GMAIL mailbox tools@acme.test,
+  `body_render`, email 40 days before collection; Nov Out INV-0040..0042, 0044..0046, In Google Cloud India and
+  "Paperstack LLP", no Cloudly) → `gate_p16.py`:
+  - hints(2026-11) texts exactly ["No invoice from Cloudly Software Pvt Ltd this month (seen Aug, Sep, Oct)",
+    "INV-0043 missing between INV-0042 and INV-0044"]; hints(2026-10) exactly [EXPECTED_DOC `google-cloud` ("…for
+    October 2026…"), BODY_ONLY Notion] (Google Cloud recurring hint suppressed); dismiss one → gone, `hintsDismissed` 1.
+  - expected docs: disable `google-cloud` → its Oct hint gone, re-enable → back; add a custom entry → its hint
+    appears; delete it → gone; delete `google-cloud` → 400.
+  - share link: create → `GET /api/ca/{token}` 200 without cookie (X-Forwarded-For + User-Agent sent), figures equal
+    the owner's view, no mailbox/email link in the JSON; ZIP entry list = owner's; one `documentUrl` returns the file,
+    another month's item → 404; access log shows VIEW, DOWNLOAD, DOCUMENT with the X-Forwarded-For first hop and UA;
+    `expiresInDays` 0 and 91 → 400; revoke → 410, nothing new logged.
+  - expiry: a link with `expiresInDays=1`, restart with `ACCOUNT0_CLOCK_OFFSET_DAYS=2` → 410; startup with the offset
+    and an https `ACCOUNT0_PUBLIC_URL` is refused with the AppClock message.
+  - `node scripts/ui_p16.mjs`: `/ca/<token>` shows company, In total, Download ZIP; expired link shows `ca-expired`;
+    owner page has `share-panel`/`hints-panel`, no `stub-share`/`stub-hints`.
 - How the user tests it: GST pack → November → **Share with CA** → copy the link → open it in a private window (no
-  login) → Download ZIP → back in account0 the link shows 2 accesses with time/IP/browser → **Revoke** → the private
-  window shows "This link has expired". The Gap hints panel lists missing vendors / numbers; **Dismiss** one.
+  login) → open a row's PDF, Download ZIP → back in account0 the link shows the accesses with time/IP/browser →
+  **Revoke** → the private window shows "This link has expired". The Gap hints panel lists the missing Cloudly invoice
+  and INV-0043; October shows the Google Cloud and Notion hints; **Dismiss** one; toggle Google Cloud in Expected
+  documents.
 
 ## Later (stubs only)
 - **CA custom Excel template (C22)**: upload once; one LLM call maps template columns to pack fields (Human-in-the-loop:

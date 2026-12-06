@@ -351,7 +351,8 @@ def main():
     eq({k: gs.get(k) for k in ("paidPaise", "collectedPaise", "differencePaise")}, EXP["gstSummary"], "GST summary")
     lc = v.get("latestCollection") or {}
     eq((lc.get("id"), lc.get("status")), (run_id, "DONE"), "month view latestCollection")
-    eq((v.get("stubs") or {}).get("collect"), False, "stubs.collect is false")
+    st = v.get("stubs") or {}
+    eq({k: st.get(k) for k in ("collect", "share", "hints")}, {"collect": False, "share": False, "hints": False}, "stubs are all false (collect P14, share/hints P16)")
 
     # ---- month_summary == month view
     r = tool("month_summary", {"month": PERIOD}, mint(roles="viewer"))

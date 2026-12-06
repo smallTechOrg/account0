@@ -7,11 +7,13 @@ import { inr } from "@/lib/format";
 import { Empty } from "@/lib/Empty";
 import {
   UPLOAD_ACCEPT, monthCountText, monthOptions, movedAway, otherMonths, packUrl, periodLabel, periodShort,
-  resolvePeriod, shiftPeriod, shouldPoll, stubInfo, uploadSummary,
+  resolvePeriod, shiftPeriod, shouldPoll, uploadSummary,
 } from "@/lib/gstpack";
 import type { MonthCount, PackItem, PackView, UploadResult } from "@/lib/gstpack";
-import { ComingBadge, ItemTable, MiscTable, StubButton } from "./components";
+import { ItemTable, MiscTable } from "./components";
 import { CollectPanel } from "./CollectPanel";
+import { SharePanel } from "./SharePanel";
+import { HintsPanel } from "./HintsPanel";
 import type { RowActions } from "./components";
 
 export default function GstPackPage() {
@@ -92,8 +94,6 @@ function GstPack() {
     },
   };
 
-  const share = stubInfo(view, "share");
-  const hints = stubInfo(view, "hints");
   const others = otherMonths(months, period);
   const moved = view && !polling ? movedAway(uploaded, view) : [];
 
@@ -123,10 +123,10 @@ function GstPack() {
             <input ref={fileRef} data-testid="upload-input" type="file" multiple accept={UPLOAD_ACCEPT} disabled={uploading} onChange={(e) => upload(e.target.files)} hidden />
           </label>
           <a className="btn secondary" data-testid="download-zip" href={packUrl.zip(period)}>Download ZIP</a>
-          <StubButton testid="stub-share" stub={share} />
         </div>
         <div className="muted pack-small">PDF, PNG, JPG or WEBP, many at once. Each invoice is filed under its invoice date’s month; duplicates are merged into one row.</div>
         <CollectPanel period={period} latest={view && view.period === period ? view.latestCollection ?? null : null} reload={load} />
+        <SharePanel period={period} />
       </div>
 
       {error && (
@@ -144,10 +144,9 @@ function GstPack() {
 
       {view && <PackBody view={view} act={act} />}
 
-      <div className="stub pack-hints" data-testid="stub-hints" title="Not built yet">
-        <b>{hints.label}</b> <ComingBadge comingIn={hints.comingIn} />
-        <div>Not built yet: will point out recurring vendors with no invoice this month and gaps in your sales invoice numbers.</div>
-      </div>
+      {view && view.period === period && (
+        <HintsPanel period={period} hints={view.hints ?? []} dismissed={view.hintsDismissed ?? 0} reload={load} />
+      )}
 
       <h2>Other months</h2>
       {others.length === 0

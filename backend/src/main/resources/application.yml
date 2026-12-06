@@ -31,6 +31,8 @@ account0:
   inbox-poll-ms: 10000
   secret-key: ${ACCOUNT0_SECRET_KEY:}
   timezone: ${ACCOUNT0_TIMEZONE:Asia/Kolkata}
+  # P16: TEST-ONLY shift of the app clock in days (default 0); refused at startup when public-url is https
+  clock-offset-days: ${ACCOUNT0_CLOCK_OFFSET_DAYS:0}
   # P14: the browser-facing URL (Next.js UI origin); Zer0 redirect URI = public-url + /auth/zer0/callback
   public-url: ${ACCOUNT0_PUBLIC_URL:http://127.0.0.1:3710}
   # P14: Zer0 sign-in + MCP identity. issuer unset = local single-tenant mode without login (tenant 1)
