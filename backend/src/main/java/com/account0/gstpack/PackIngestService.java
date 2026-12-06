@@ -166,6 +166,9 @@ public class PackIngestService {
 
         String[] per = period((String) m.header().get("invoice_date"), itemId, (String) item.get("period"));
         String key = dedupeKey(dec.direction(), m.header());
+        // Collection workers run in parallel: two copies of one invoice (e.g. from two mailboxes) must not both pass
+        // the check below. The lock holds until this transaction commits, so the second copy sees the first and merges.
+        repo.lockDedupeKey(key);
         Long survivor = repo.itemIdByKey(key, itemId);
         if (survivor != null) {
             mergeInto(itemId, documentId, invoiceId, survivor);
@@ -510,6 +513,7 @@ public class PackIngestService {
         Map<String, Object> keyBasis = new LinkedHashMap<>(inv);
         keyBasis.putAll(change);
         String key = dedupeKey(direction, keyBasis);
+        repo.lockDedupeKey(key);
         Long clash = repo.itemIdByKey(key, id);
         if (clash != null) throw new ApiException(HttpStatus.CONFLICT, "Same invoice is already row " + clash);
         invoices.update(invoiceId, change, "user");

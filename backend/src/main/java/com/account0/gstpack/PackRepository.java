@@ -122,6 +122,12 @@ public class PackRepository {
         return r.isEmpty() ? null : r.get(0);
     }
 
+    /** Transaction-scoped lock on (tenant, dedupe key); released at commit/rollback. No-op for a null key. */
+    public void lockDedupeKey(String key) {
+        if (key == null) return;
+        jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", Tenant.current() + "|" + key);
+    }
+
     public Long itemIdByKey(String key, long exceptItemId) {
         if (key == null) return null;
         List<Long> r = jdbc.queryForList("SELECT id FROM gst_pack_item WHERE tenant_id=? AND dedupe_key=? AND id<>? ORDER BY id LIMIT 1", Long.class, Tenant.current(), key, exceptItemId);
