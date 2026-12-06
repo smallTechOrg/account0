@@ -115,7 +115,7 @@ public class Inbox0McpClient {
 
     private HttpResponse<String> send(ObjectNode body, boolean withIdentity) {
         try {
-            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(120))
+            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(300))
                     .header("Authorization", "Bearer " + bearer)
                     .header("Content-Type", "application/json")
                     .header("Accept", "application/json, text/event-stream")
