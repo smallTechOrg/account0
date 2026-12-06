@@ -49,3 +49,4 @@ Run start: 2026-11-10 03:47 (autonomous overnight build, branch feature/account0
 - P12 cost: one gate run = 10 router0 calls (9 Sonnet extractions + 1 Haiku ping) = $0.2255; 3 runs needed. router0 reports provider "meshapi" in X-Router0-Provider.
 - `next build` into a new dist dir name rewrites frontend/tsconfig.json (adds `<dist>/types/**/*.ts`); restore it after ad-hoc builds.
 - WIP ItcReversals.java + V12__gst_portal_sync.sql: compile and migrate on a fresh DB (V1-V13 apply in every gate boot); untouched.
+- P12 push: first `git push` failed with "RPC failed; HTTP 400" (binary fixtures ~3 MB); `git -c http.postBuffer=524288000 push` worked.
