@@ -32,3 +32,10 @@ tasks.register('generateFixtures', JavaExec) {
     mainClass = 'com.account0.fixtures.FixtureGenerator'
     args file('../fixtures/invoices').absolutePath
 }
+
+// Regenerates the P12 GST month pack gate fixtures under ../fixtures/gst-pack (PDFs, the photo PNG, expected.json)
+tasks.register('generateGstPackFixtures', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.account0.fixtures.GstPackFixtures'
+    args file('../fixtures/gst-pack').absolutePath
+}

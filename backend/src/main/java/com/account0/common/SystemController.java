@@ -28,7 +28,7 @@ public class SystemController {
         m.put("db", "sqlite");
         m.put("schemaVersion", schema);
         m.put("llmKeyConfigured", llm.isConfigured());
-        m.put("llmWorkspaceConfigured", llm.getWorkspaceId() != null && !llm.getWorkspaceId().isBlank());
+        m.put("llmProvider", "router0");
         return m;
     }
 

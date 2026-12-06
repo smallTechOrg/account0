@@ -36,3 +36,27 @@ a.fig { color:var(--accent); cursor:pointer; text-decoration:underline dotted; }
 .empty { border:1px dashed var(--line); background:var(--card); color:var(--muted); border-radius:8px; padding:18px; text-align:center; margin:8px 0 14px; }
 .assumed { border-left:4px solid var(--warn); background:#fff8eb; color:#6a4300; padding:6px 12px; margin:8px 0; border-radius:4px; font-size:13px; }
 .assumed::before { content:"ASSUMED "; font-weight:700; letter-spacing:.04em; }
+
+/* GST month pack (P12) */
+.pack-head .row { margin-bottom:8px; }
+.pack-company { margin-left:auto; }
+.pack-actions-bar { align-items:center; gap:10px; }
+label.pack-upload { margin:0; font-size:13px; color:#fff; }
+label.pack-upload[aria-disabled="true"] { opacity:.6; }
+.pack-stub-btn { display:inline-flex; align-items:center; gap:6px; border:1px dashed var(--warn); border-radius:6px; padding:3px 6px; background:#fff8eb; }
+.pack-coming { white-space:nowrap; }
+.pack-small { font-size:11px; }
+.pack-cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:10px; margin-bottom:6px; }
+.pack-card { margin-bottom:0; padding:10px 12px; }
+.pack-big { font-size:18px; font-weight:600; font-variant-numeric:tabular-nums; margin:2px 0; }
+.pack-section { margin-bottom:10px; }
+.pack-table .pack-badge { margin:0 4px 3px 0; }
+.pack-actions { white-space:nowrap; }
+.pack-actions > button, .pack-actions > .btn { margin:0 4px 4px 0; padding:4px 9px; font-size:12px; }
+.pack-fx { display:flex; align-items:center; gap:4px; margin-top:4px; }
+tr.pack-excluded td { opacity:.5; background:#f1f1ee; }
+tr.pack-excluded td.pack-actions { opacity:1; }
+.pack-months { display:flex; flex-wrap:wrap; gap:8px; }
+.pack-month { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 10px; text-decoration:none; color:var(--fg); }
+.pack-month:hover { border-color:var(--accent); }
+.pack-hints { margin-top:16px; }

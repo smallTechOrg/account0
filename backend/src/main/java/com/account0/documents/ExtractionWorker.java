@@ -29,6 +29,6 @@ public class ExtractionWorker {
 
     private void run(long id) {
         try { extraction.extract(id); }
-        catch (Exception ex) { log.error("extraction failed for document {}", id, ex); docs.setStatus(id, "FAILED", ex.getMessage()); }
+        catch (Exception ex) { log.error("extraction failed for document {}", id, ex); extraction.markFailed(id, ex.getMessage()); }
     }
 }

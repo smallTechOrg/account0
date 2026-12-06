@@ -20,7 +20,7 @@ export default function Dashboard() {
       {err && <div className="card err">Backend unreachable: {err}</div>}
       <div className="card" data-testid="health">
         <b>Backend:</b> {health ? <span className={`pill ${health.status === "UP" ? "ok" : "bad"}`}>{health.status}</span> : "…"}{" "}
-        {health && <span className="muted">schema v{health.schemaVersion} · LLM key {health.llmKeyConfigured ? "configured" : "MISSING"} · workspace header {health.llmWorkspaceConfigured ? "configured" : "MISSING"}</span>}
+        {health && <span className="muted">schema v{health.schemaVersion} · LLM key {health.llmKeyConfigured ? "configured" : "MISSING"} · via router0</span>}
         <div style={{ marginTop: 8 }}>
           <button onClick={async () => setPing(await api("/api/llm/ping", { method: "POST" }))}>Test LLM key (≈$0.0001)</button>{" "}
           {ping && (ping.ok ? <span className="pill ok">OK — {ping.model} replied “{ping.reply}”</span> : <span className="pill bad">{ping.error}</span>)}

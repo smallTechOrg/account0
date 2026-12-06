@@ -26,11 +26,12 @@ account0:
     ui-return-url: ${ACCOUNT0_UI_URL:http://127.0.0.1:3710}/inbox
     sync-ms: 600000
   llm:
-    base-url: ${ACCOUNT0_ANTHROPIC_BASE_URL:https://api.anthropic.com}
-    api-key: ${ACCOUNT0_ANTHROPIC_API_KEY:}
-    workspace-id: ${ACCOUNT0_ANTHROPIC_WORKSPACE_ID:}
-    extraction-model: claude-sonnet-5-5
-    cheap-model: claude-haiku-5-5
+    # Every LLM call goes through router0 (OpenAI-compatible chat completions, bearer r0-sk-… service token).
+    base-url: ${ACCOUNT0_LLM_BASE_URL:https://api.router0.smalltech.in/v1}
+    api-key: ${ACCOUNT0_LLM_API_KEY:}
+    extraction-model: ${ACCOUNT0_LLM_MODEL:claude-sonnet-5-5}
+    cheap-model: ${ACCOUNT0_LLM_CHEAP_MODEL:claude-haiku-5-5}
+    max-pdf-pages: ${ACCOUNT0_LLM_MAX_PDF_PAGES:8}
     # USD per million tokens (input, output). Source: Anthropic price list cached 2026-11-03.
     prices:
       claude-sonnet-5-5: { input: 2.00, output: 10.00 }

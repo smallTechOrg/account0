@@ -18,7 +18,9 @@ public final class ExtractionPrompt {
                 A "field" is {"value": <string|number|boolean|null>, "confidence": <0..1>, "evidence": "<short verbatim snippet from the document or null>"}.
 
                 {
-                  "document_kind": field   // one of TAX_INVOICE, CREDIT_NOTE, DEBIT_NOTE, BILL_OF_SUPPLY, EXPORT_INVOICE, FOREIGN_INVOICE, RECEIPT, NOT_AN_INVOICE
+                  "document_kind": field   // one of TAX_INVOICE, CREDIT_NOTE, DEBIT_NOTE, BILL_OF_SUPPLY, EXPORT_INVOICE, FOREIGN_INVOICE, RECEIPT, PROFORMA_INVOICE, QUOTATION, PURCHASE_ORDER, STATEMENT, PAYMENT_CONFIRMATION, NOT_AN_INVOICE
+                  "our_role": field        // SUPPLIER, RECIPIENT, NEITHER or UNKNOWN: which party on this document is the business using this tool
+                  "skip_reason": string|null // one sentence when the document is NOT a tax invoice / credit note / debit note / numbered receipt (e.g. a quotation, proforma, purchase order, account statement, payment confirmation, marketing or T&C PDF); else null
                   "supplier": {"name": field, "gstin": field, "country": field, "state": field},
                   "recipient": {"name": field, "gstin": field, "country": field, "state": field},
                   "invoice_no": field,
@@ -37,6 +39,8 @@ public final class ExtractionPrompt {
                   "category_guess": field,        // best-guess ledger head, e.g. "Expense: Software subscriptions", "Expense: Rent", "Income: Software services"
                   "notes": string|null            // anything unusual: handwritten edits, multiple invoices, unreadable areas
                 }
+
+                The text layer below is the PDF's embedded text; prefer it for digits when it agrees with the page image; it may be empty or garbled for scanned pages.
 
                 Confidence guide: 0.95+ clearly printed and unambiguous; 0.7-0.9 readable but formatting ambiguous; <0.6 inferred, blurry or partly cut off.
                 """.formatted(ourName == null ? "(name not set)" : ourName, ourGstin == null ? "(not set)" : ourGstin);

@@ -3,6 +3,7 @@ package com.account0.extraction;
 import com.account0.common.Tenant;
 import com.account0.company.CompanyService;
 import com.account0.documents.DocumentService;
+import com.account0.gstpack.PackIngestService;
 import com.account0.invoice.Flag;
 import com.account0.invoice.InvoiceService;
 import com.account0.llm.*;
@@ -25,9 +26,19 @@ public class ExtractionService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper om;
     private final com.account0.common.AuditService audit;
+    private final PackIngestService pack;
 
-    public ExtractionService(DocumentService docs, LlmGateway llm, LlmProperties props, CompanyService company, InvoiceService invoices, JdbcTemplate jdbc, ObjectMapper om, com.account0.common.AuditService audit) {
-        this.docs = docs; this.llm = llm; this.props = props; this.company = company; this.invoices = invoices; this.jdbc = jdbc; this.om = om; this.audit = audit;
+    public ExtractionService(DocumentService docs, LlmGateway llm, LlmProperties props, CompanyService company, InvoiceService invoices, JdbcTemplate jdbc, ObjectMapper om, com.account0.common.AuditService audit, PackIngestService pack) {
+        this.docs = docs; this.llm = llm; this.props = props; this.company = company; this.invoices = invoices; this.jdbc = jdbc; this.om = om; this.audit = audit; this.pack = pack;
+    }
+
+    static boolean isPack(Map<String, Object> doc) { return String.valueOf(doc.get("source")).startsWith("GST_PACK_"); }
+
+    /** Marks the document FAILED; a GST-pack document also turns its pack row FAILED with the same reason. */
+    public void markFailed(long documentId, String reason) {
+        docs.setStatus(documentId, "FAILED", reason);
+        try { if (isPack(docs.get(documentId))) pack.extractionFailed(documentId, reason); }
+        catch (Exception ignored) { /* the document row already carries the reason */ }
     }
 
     public void extract(long documentId) throws Exception {
@@ -48,16 +59,17 @@ public class ExtractionService {
             r = llm.call(new LlmRequest(props.getExtractionModel(), "extraction", "document:" + documentId, ExtractionPrompt.SYSTEM, content, 8000));
             json = parse(r.text());
         } catch (LlmException e) {
-            docs.setStatus(documentId, "FAILED", e.getMessage());
+            markFailed(documentId, e.getMessage());
             return;
         }
         if (json == null) {
-            docs.setStatus(documentId, "FAILED", "Model did not return valid JSON (see LLM usage log). Retry, or enter manually.");
+            markFailed(documentId, "Model did not return valid JSON (see LLM usage log). Retry, or enter manually.");
             return;
         }
         ExtractionMapper.Result res = ExtractionMapper.map(json, ourGstin, ourName);
         jdbc.update("INSERT INTO extraction(tenant_id, document_id, model, raw_json, checks_json) VALUES (?,?,?,?,?)",
                 Tenant.current(), documentId, props.getExtractionModel(), json.toString(), om.writeValueAsString(res.flags()));
+        if (isPack(d)) { pack.afterExtraction(documentId, json, res, r.stopReason()); return; }
         List<Flag> flags = new ArrayList<>(res.flags());
         if ("true".equalsIgnoreCase(String.valueOf(json.path("_truncated").asText()))) flags.add(Flag.warn("lines", "TRUNCATED", "Response was truncated."));
         if ("max_tokens".equals(r.stopReason())) flags.add(Flag.warn("lines", "TRUNCATED", "Extraction output hit the token limit; some lines may be missing."));

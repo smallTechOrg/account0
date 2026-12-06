@@ -80,6 +80,36 @@ public class DocumentService {
         }
     }
 
+    /**
+     * GST pack: stores the file WITHOUT publishing it for extraction (the caller creates its pack row first, then
+     * {@link #requeue}s it). duplicateOf != null → stored as DUPLICATE of that document (never extracted).
+     * No global SHA-256 dedupe here: the pack decides duplicates against its own rows.
+     */
+    public long storeUnqueued(byte[] bytes, String filename, String mime, String source, Long batchId, Long duplicateOf) {
+        if (bytes.length == 0) throw ApiException.bad("Empty file " + filename);
+        String sha = sha256(bytes);
+        try {
+            Files.createDirectories(docDir);
+            String ext = mime.equals("application/pdf") ? ".pdf" : "." + mime.substring(6);
+            Path p = docDir.resolve(sha + ext);
+            if (!Files.exists(p)) Files.write(p, bytes);
+            GeneratedKeyHolder kh = new GeneratedKeyHolder();
+            jdbc.update(c -> {
+                PreparedStatement ps = c.prepareStatement("INSERT INTO document(tenant_id,batch_id,filename,mime,sha256,stored_path,size_bytes,source,status,duplicate_of,error) VALUES (?,?,?,?,?,?,?,?,?,?,?)", Statement.RETURN_GENERATED_KEYS);
+                ps.setLong(1, Tenant.current()); if (batchId == null) ps.setNull(2, java.sql.Types.INTEGER); else ps.setLong(2, batchId);
+                ps.setString(3, filename); ps.setString(4, mime); ps.setString(5, sha); ps.setString(6, p.toString()); ps.setLong(7, bytes.length);
+                ps.setString(8, source); ps.setString(9, duplicateOf == null ? "QUEUED" : "DUPLICATE");
+                if (duplicateOf == null) ps.setNull(10, java.sql.Types.INTEGER); else ps.setLong(10, duplicateOf);
+                ps.setString(11, duplicateOf == null ? null : "Same file already uploaded as document #" + duplicateOf);
+                return ps; }, kh);
+            long id = kh.getKey().longValue();
+            audit.record("user", "document", id, "ingest", null, null, filename, source);
+            return id;
+        } catch (java.io.IOException e) {
+            throw new ApiException(org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR, "Could not store file: " + e.getMessage());
+        }
+    }
+
     /** Stores a reference document (e.g. a filed return PDF): source/status REFERENCE, never queued for invoice extraction. */
     public Map<String, Object> ingestReference(byte[] bytes, String filename) {
         String mime = mimeFor(filename, null);
