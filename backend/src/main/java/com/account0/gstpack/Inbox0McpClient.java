@@ -35,7 +35,7 @@ public class Inbox0McpClient {
 
     public Inbox0McpClient(String url, String bearer, Supplier<String> identity, ObjectMapper om) {
         this.url = url; this.bearer = bearer; this.identity = identity; this.om = om;
-        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NEVER).build();
+        this.http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NEVER).build();
     }
 
     public synchronized void initialize() {
