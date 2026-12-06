@@ -148,13 +148,13 @@ step_deploy() {
   done
   make_secrets_flag
   make_env_file
-  note "one container: Next.js on \$PORT 8080 -> Spring Boot on 127.0.0.1:8710 (deploy/start.sh); CPU always allocated"
+  note "one container: Next.js on \$PORT 8080 -> Spring Boot on 127.0.0.1:8710 (deploy/start.sh); request-based billing (org policy custom.denyInstanceBilling)"
   note "and max one instance (in-process extraction/collection workers, in-memory sign-in state)"
   note "Direct VPC egress to the private Cloud SQL IP $DB_HOST: --network/--subnet default, private-ranges-only"
   run "gcloud run deploy $SERVICE --project $PROJECT --region $REGION --source . \\
     --service-account $SA \\
     --allow-unauthenticated --no-default-url --port 8080 \\
-    --min-instances 0 --max-instances 1 --no-cpu-throttling --cpu 1 --memory 2Gi --timeout 900 --cpu-boost \\
+    --min-instances 0 --max-instances 1 --cpu-throttling --cpu 1 --memory 2Gi --timeout 900 --cpu-boost \\
     --network default --subnet default --vpc-egress private-ranges-only \\
     --startup-probe 'httpGet.path=/health,httpGet.port=8080,initialDelaySeconds=10,periodSeconds=10,timeoutSeconds=5,failureThreshold=20' \\
     --env-vars-file \"$ENVFILE\" --set-secrets \"$SECRETS_FLAG\""
