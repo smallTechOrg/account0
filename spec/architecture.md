@@ -6,9 +6,14 @@
 | Backend | Java 25 runtime (bytecode target 21), Spring Boot 3.5.7, Gradle 9.8.1 wrapper (committed) | User preference (Java). No global Maven/Gradle on the machine → wrapper. Boot 3.5 is the latest 3.x line. |
 | Persistence | SQLite (xerial sqlite-jdbc) + Flyway migrations, Spring `JdbcTemplate` | Local-first single file DB (`data/account0.db`). JdbcTemplate over JPA: explicit SQL, no dialect issues with SQLite, easy audit. Pool size 1 + WAL + busy_timeout avoids SQLITE_BUSY. |
 | Frontend | Next.js 15 (App Router, client components), React 19, TypeScript, plain CSS | User preference. Node 22.16.0 pinned via `.tool-versions` (asdf). `/api/*` and `/health` proxied to backend via `next.config.mjs` rewrites — one origin, no CORS. |
-| LLM | Anthropic Messages API over raw HTTP (`java.net.http`) | User asked for HTTP. Header `anthropic-workspace-id` is sent on every request (required by this key). |
-| Documents | Original files stored under `data/documents/<sha256>.<ext>`; PDFs sent to Claude as `document` blocks, images as `image` blocks | No local OCR needed. |
-| Excel/PDF | Apache POI (xlsx export), PDFBox (test-fixture generation) | |
+| LLM (P0–P11, replaced in P12) | Anthropic Messages API over raw HTTP (`java.net.http`) | User asked for HTTP. Header `anthropic-workspace-id` is sent on every request (required by this key). |
+| LLM (from P12) | **router0** OpenAI-compatible `POST {ACCOUNT0_LLM_BASE_URL}/chat/completions` over raw HTTP (`llm/Router0HttpTransport`), bearer `ACCOUNT0_LLM_API_KEY` (an `r0-sk-…` service token). Model `ACCOUNT0_LLM_MODEL` (default `claude-sonnet-5-5`), cheap model `ACCOUNT0_LLM_CHEAP_MODEL` (default `claude-haiku-5-5`). `AnthropicHttpTransport` is deleted. | User decision: every smallTech agent's AI goes through router0 (one key ledger, failover, budgets). Raw HTTP keeps the existing no-SDK rule. |
+| Documents (P0–P11) | Original files stored under `data/documents/<sha256>.<ext>`; PDFs sent to Claude as `document` blocks, images as `image` blocks | No local OCR needed. |
+| Documents to the model (from P12) | router0 accepts only `text` and `image_url` parts (no PDF/file parts), so `llm/PdfPageRenderer` turns a PDF into PNG pages (PDFBox, 150 DPI, long side ≤ 2000 px, at most `ACCOUNT0_LLM_MAX_PDF_PAGES`=8) **plus** the PDF text layer (PDFBox `PDFTextStripper`, per page, ≤ 30 000 chars in total) as a text part. Images go as base64 `data:` URLs. | Page images keep layout/scans readable; the text layer gives exact digits for born-digital PDFs at almost no cost. |
+| Document storage (from P15) | `documents/DocumentStore` interface: `LocalFolderStore` (`ACCOUNT0_DATA_DIR/documents`, default and local dev) or `GcsStore` (bucket `ACCOUNT0_DOCUMENTS_BUCKET`, Google Cloud Storage JSON API with the Cloud Run service account) | Cloud Run has no durable disk. |
+| Persistence (from P15) | PostgreSQL 17 (Cloud SQL `ai-agent-db`, database `account0`, user `account0_app`; local dev: local Postgres) + Flyway; SQLite dropped | User decision (hosted, multi-tenant). |
+| Auth (from P14) | Zer0 identity contract v1 (+ v1.1 token exchange): OIDC auth-code + PKCE sign-in, own session cookie; `X-Zer0-Identity` on MCP; RS256 verification with Nimbus JOSE + JWT | Same contract as tools0/sales0; Nimbus is what Zer0 and tools0 use. |
+| Excel/PDF | Apache POI (xlsx export), PDFBox (test-fixture generation; from P12 also page rendering, text layer, image→PDF wrapping for the ZIP) | |
 
 Ports: backend `127.0.0.1:8710`, frontend `127.0.0.1:3710` (localhost only).
 
@@ -39,6 +44,172 @@ spec/                      this folder
 data/                      runtime (gitignored): db, documents, inbox
 ```
 
+Additions for the GST month pack (P12–P16):
+```
+backend/src/main/java/com/account0/
+  llm/        Router0HttpTransport (P12, replaces AnthropicHttpTransport), PdfPageRenderer (P12)
+  gstpack/    PackRepository, PackIngestService (month, direction, dedupe), PackController (/api/gst-pack/**),
+              PackViewService (lists, totals, GST summary), PackZipService (ZIP, summary.xlsx, README)   (P12)
+              CollectionService + CollectionWorker (P14), Inbox0McpClient (P14)
+              ShareLinkService + CaController (/api/ca/**) (P16), GapHintService (P16)
+  zer0/       Zer0Properties, Zer0Issuer (discovery+JWKS), Zer0Tokens (verify), Zer0LoginController
+              (/auth/zer0/*), SessionFilter (tenant + role per request), TokenExchangeClient, DelegationStore (P14)
+  mcp/        McpController (POST /mcp), McpTools (collect_month, month_summary) (P14)
+  documents/  DocumentStore, LocalFolderStore (P15), GcsStore (P15)
+backend/src/main/resources/
+  db/migration/V13__gst_pack.sql (P12), V14__zer0_collection.sql (P14), V16__ca_share.sql (P16)
+  prompts/    (unchanged: prompts stay Java text blocks in extraction/ExtractionPrompt.java)
+frontend/app/gst-pack/page.tsx         month pack (P12), collect progress (P14), share panel (P16)
+frontend/app/ca/[token]/page.tsx        CA's read-only month view (P16)
+frontend/app/login/page.tsx             "Sign in with Google" via Zer0 (P14)
+fixtures/gst-pack/                      generated gate fixtures (P12) + fake-Gmail emails for P14 (fixtures/gst-pack/gmail/)
+scripts/gate-p12.sh .. gate-p16.sh      phase gates (+ gate_p12.py, gate_p14.py, gate_p16.py)
+scripts/p14/                            local e2e helpers: seed-zer0.sql, mint_identity.py, start-stack.sh
+Dockerfile, deploy/deploy.sh, .github/workflows/{ci,deploy}.yml   (P15)
+```
+Assumed: V15 is reserved for the P15 Postgres switch (see § Postgres move); P16 therefore uses V16.
+
+## GST month pack (C16–C21)
+
+### Data (V13, V14, V16)
+| Table | Columns | Notes |
+|---|---|---|
+| `gst_pack_item` (V13) | `id`, `tenant_id`, `period` (YYYY-MM), `direction` (`IN`/`OUT`/null), `direction_source` (`GSTIN`/`NAME`/`AI`/`MAILBOX`/`USER`), `period_source` (`INVOICE_DATE`/`EMAIL_DATE`/`UPLOAD_MONTH`), `status` (`PROCESSING`/`INCLUDED`/`EXCLUDED`/`SKIPPED`/`FAILED`), `exclude_reason`, `skip_reason`, `forced_include` (0/1), `document_id` → document, `invoice_id` → invoice (null when skipped/failed), `dedupe_key`, `created_at`, `updated_at` | UNIQUE (`tenant_id`, `dedupe_key`) where `dedupe_key` is not null. Figures are read from the linked `invoice` (one source of truth). |
+| `gst_pack_source` (V13) | `id`, `tenant_id`, `item_id`, `kind` (`MANUAL`/`GMAIL`), `mailbox`, `message_id`, `thread_id`, `attachment_id` (inbox0's stable part id, or `body`), `email_link`, `email_date`, `email_subject`, `email_from`, `uploaded_by`, `collection_run_id`, `document_id`, `collected_at` | UNIQUE (`tenant_id`, `kind`, `mailbox`, `message_id`, `attachment_id`) for GMAIL. Duplicates add a source row to the surviving item. |
+| `llm_call` (V13 adds) | `provider`, `request_id` (from `X-Router0-Provider` / `X-Router0-Request-Id`) | nullable; old rows keep null. |
+| `tenant` (V14 adds) | `zer0_slug` (unique, nullable) | tenant 1 is claimed by `ACCOUNT0_ZER0_DEFAULT_TENANT` (default `smalltech`). |
+| `app_user` (V14) | `id`, `tenant_id`, `zer0_sub`, `email`, `name`, `role`, `last_login_at` | UNIQUE (`tenant_id`, `zer0_sub`); role refreshed every sign-in. |
+| `web_session` (V14) | `id_hash` (SHA-256 of the cookie), `tenant_id`, `user_id`, `role`, `delegation_enc` (AES-GCM, `TokenCrypto`), `delegation_expires_at`, `created_at`, `last_seen_at`, `expires_at` | 8 h idle, 12 h absolute (= delegation lifetime). |
+| `gst_collection_run` (V14) | `id`, `tenant_id`, `period`, `trigger` (`UI`/`MCP`), `started_by_sub`, `status` (`RUNNING`/`DONE`/`FAILED`/`INTERRUPTED`), `mailboxes_total`, `mailboxes_searched`, `emails_found`, `docs_fetched`, `docs_skipped_known`, `invoices_extracted`, `skipped_non_invoice`, `duplicates`, `failed`, `not_fetched_limit`, `message`, `started_at`, `finished_at` | one RUNNING per (tenant, period) (partial unique index). |
+| `ca_share_link` (V16) | `id`, `tenant_id`, `period`, `token_hash`, `label`, `created_by`, `created_at`, `expires_at`, `revoked_at` | token = 32 random bytes base64url, only its SHA-256 stored. |
+| `ca_share_access` (V16) | `id`, `link_id`, `at`, `ip`, `user_agent` (≤ 300 chars), `action` (`VIEW`/`DOWNLOAD`) | |
+| `gst_pack_hint_dismissal` (V16) | `tenant_id`, `period`, `hint_key`, `dismissed_by`, `at` | |
+
+Upload batches reuse `doc_batch` with `source = 'GST_PACK'` and `document.source = 'GST_PACK_UPLOAD'` /
+`'GST_PACK_GMAIL'`; the upload month is kept on the item (`period` before re-filing).
+
+### Ingest flow (P12; the Gmail path in P14 enters at step 2)
+1. `POST /api/gst-pack/{period}/upload` stores files (`DocumentService`, SHA-256 dedupe: an identical file adds a
+   MANUAL source to the existing item and stops) and creates one `PROCESSING` item per new document.
+2. The existing single `ExtractionWorker` extracts (one router0 call per document, agent.md › GST month pack).
+3. `PackIngestService.afterExtraction(documentId)`: skip kinds → `SKIPPED` + reason (no draft); else draft invoice
+   (existing `InvoiceService.createDraft`) → direction (agent.md rule order) → period (invoice date → email date →
+   upload month) → `dedupe_key` → if the key exists: add this document as a source of the existing item, mark the
+   document `DUPLICATE`, reject the new draft with reason "duplicate of pack item N" (audited); else `INCLUDED`.
+4. Extraction failure → `FAILED` with the reason; `POST /api/gst-pack/items/{id}/retry` re-queues (no automatic re-spend).
+
+### API (JSON under `/api/**`, errors `{ "error": "..." }`, money in paise)
+| Method Path | Does | Phase |
+|---|---|---|
+| `GET /api/gst-pack/months` | months with counts `{period, in, out, needsDirection, skipped, processing}` | P12 |
+| `POST /api/gst-pack/{period}/upload` (multipart `files[]`) | → `{batchId, items:[{id, documentId, filename, status}]}`; PDF/PNG/JPG/WEBP, ≤ 25 MB each | P12 |
+| `GET /api/gst-pack/{period}` | month view: `{period, company:{legalName,gstin}, in:[Item], out:[Item], needsDirection:[Item], skipped:[Item], processing:[Item], failed:[Item], totals:{in:Totals, out:Totals}, gstSummary:{paidPaise, collectedPaise, differencePaise, rcm:{count, inrValuePaise}, missingInr:{count}, needsDirection:{count}}, latestCollection: Run|null, hints:[Hint], stubs:{collect, share, hints}}` | P12 (collection P14, hints P16) |
+| `POST /api/gst-pack/items/{id}/exclude` `{reason?}` · `/restore` · `/include` (force-include a skipped item: builds the draft from the stored extraction, no new LLM call) | state changes, audited | P12 |
+| `POST /api/gst-pack/items/{id}/direction` `{direction:"IN"\|"OUT"}` | flip; 409 when the linked invoice is CONFIRMED, or when the new `dedupe_key` already belongs to another row ("Same invoice is already row N") | P12 |
+| `PATCH /api/gst-pack/items/{id}/fx` `{fxRate:"83.25"}` | sets the draft's `fx_rate` + INR amounts through `InvoiceService.update` | P12 |
+| `POST /api/gst-pack/items/{id}/retry` | re-queue a FAILED item | P12 |
+| `GET /api/gst-pack/items/{id}/document` | the original file | P12 |
+| `GET /api/gst-pack/{period}/zip` | the ZIP (C16) | P12 |
+| `POST /api/gst-pack/{period}/collect` | start (or return the running) collection → `{runId}`; editor; needs a Zer0 session with a delegation | P14 |
+| `GET /api/gst-pack/collections/{runId}` | progress counters + status + message (polled every 1.5 s) | P14 |
+| `POST /api/gst-pack/{period}/share-links` `{label?, expiresInDays?}` → `{id, url, expiresAt}` (url shown once) · `GET …/share-links` (with `accesses`) · `POST /api/gst-pack/share-links/{id}/revoke` | CA links | P16 |
+| `GET /api/ca/{token}` · `GET /api/ca/{token}/zip` | public CA view / ZIP; 410 `{error:"expired"}` when expired/revoked | P16 |
+| `POST /api/gst-pack/{period}/hints/{hintKey}/dismiss` | dismiss a gap hint | P16 |
+
+`Item` = `{id, direction, directionSource, status, party, gstin, invoiceNo, invoiceDate, docType, currency,
+foreignAmount, fxRate, inrKnown, taxablePaise, cgstPaise, sgstPaise, igstPaise, cessPaise, totalPaise, rcm,
+periodSource, excludeReason, skipReason, invoiceId, invoiceStatus, documentId, filename, collectedAt,
+sources:[{kind, mailbox, emailLink, emailDate, subject, uploadedBy, collectedAt}], flags}`.
+`Totals` = `{count, taxablePaise, cgstPaise, sgstPaise, igstPaise, cessPaise, totalPaise}` over INCLUDED rows with
+`inrKnown`.
+
+### ZIP (`PackZipService`)
+Streams a `ZipOutputStream`: `In/`, `Out/` (file name `YYYY-MM-DD_<Party>_<InvoiceNo>.pdf`; Party = ASCII letters,
+digits and `-` (spaces → `-`), ≤ 40 chars; InvoiceNo with `/` and `\` → `-`, other unsafe characters removed;
+images wrapped to a one-page PDF with PDFBox), `summary.xlsx` (POI; tabs In, Out, Summary; columns Date, Party,
+GSTIN, Invoice no, Type, Currency, Foreign amount, FX rate, Taxable, CGST, SGST, IGST, Cess, Total (INR), RCM,
+Source, Mailbox, Email link, File in ZIP, Collected at), `drafts/GSTR-1_<YYYY-MM>_DRAFT.json` and
+`drafts/GST-workbook_<YYYY-MM>_DRAFT.xlsx` from `GstExportService.gstr1Json/excel` when the period has ≥ 1 CONFIRMED
+invoice and the export does not throw (else a NOT-COMPUTED line in README with the reason), `README.txt`.
+
+### Collection (P14) — see agent.md › GST month pack for the orchestration
+Progress is **polled** (`GET /api/gst-pack/collections/{runId}` every 1.5 s), not SSE: counters live in the
+`gst_collection_run` row (one source of truth for UI, Slack and restarts), and polling passes unchanged through the
+Next.js rewrite proxy and Cloud Run without buffering issues.
+
+### Zer0 integration (P14)
+- **Sign-in** (contract v1 part B, the tools0 pattern): `GET /auth/zer0/login` → Zer0 authorize (`scope=openid email
+  profile`, state, nonce, PKCE S256, `tenant` when `ACCOUNT0_ZER0_TENANT` is set); `GET /auth/zer0/callback` →
+  code exchange (client_secret_basic) → verify the ID token → map `tenant` (C18) → upsert `app_user` → **exchange the
+  ID token at once for a delegation token** (identity.md v1.1 C.1, `requested_token_type =
+  urn:zer0:params:oauth:token-type:delegation`, 12 h) → store it encrypted on the `web_session` → session cookie
+  `account0_session` (HttpOnly, Secure when https, SameSite=Lax). A failed delegation exchange does not block
+  sign-in; "Collect month" then says "Sign out and in again to allow collection".
+  Logout: `POST /api/auth/logout` revokes the delegation at Zer0 (`POST /oauth2/revoke`) and deletes the session.
+- **Why a delegation token**: the Zer0 ID token lives 300 s and a collection runs for minutes and may be started
+  hours after sign-in. A refresh token would let account0 mint new ID tokens for any purpose; the delegation token
+  is narrower — usable only at Zer0's token exchange, only by account0's client credentials, bound to (account0,
+  person, tenant), 12 h, revocable, and Zer0 re-checks roles and the agent link at every exchange.
+- **MCP** (`POST /mcp`, tools0 transport rules: Streamable HTTP, stateless, JSON only, JSON-RPC 2.0 `initialize`,
+  `notifications/initialized`, `ping`, `tools/list`, `tools/call`; `GET /mcp` 405). Bearer `ACCOUNT0_MCP_TOKEN`
+  (constant-time compare; unset = endpoint disabled). `X-Zer0-Identity` always required on `tools/call` (no legacy
+  mode: new endpoint), verified per contract A with `aud` = `account0`; `tenant` maps to an existing account0 tenant.
+  | Tool | Args | Result | Role |
+  |---|---|---|---|
+  | `month_summary` | `month` (`YYYY-MM`; also accepts "November", "last month" resolved by code in Asia/Kolkata) | `period`, `in`/`out` {count, totals}, `gstSummary`, `needsDirection`, `skipped`, `missingInr`, `latestCollection` {status, counters, startedAt}, `url` (month page) | viewer; `readOnlyHint: true` |
+  | `collect_month` | `month`, `wait_seconds?` (0–60, default 45), injected `asker_slack_id` | `runId`, `status`, counters, `message`, `url` | editor; not read-only (Zer0 shows Confirm/Cancel) |
+  `collect_month` exchanges the received `X-Zer0-Identity` (aud `account0`) for a **30-minute** delegation (v1.1
+  C.1) before starting, then returns when the run ends or `wait_seconds` pass ("still running — 23 invoices so far;
+  see <url>").
+- **Calling inbox0**: `Inbox0McpClient` → `ACCOUNT0_INBOX0_MCP_URL` with `Authorization: Bearer
+  ACCOUNT0_INBOX0_MCP_TOKEN` and `X-Zer0-Identity` = a token from the exchange (`audience=inbox0`,
+  `scope=inbox0:invoices.read`), cached until 30 s before `exp`, re-exchanged from the delegation as needed. Tools
+  used: `find_invoices`, `get_invoice_document` (inbox0 spec/capabilities/mcp-server.md).
+
+### Settings (new)
+| Env | Default | Phase |
+|---|---|---|
+| `ACCOUNT0_LLM_BASE_URL` | `https://api.router0.smalltech.in/v1` | P12 |
+| `ACCOUNT0_LLM_API_KEY` | none (required for any LLM call; `r0-sk-…`) | P12 |
+| `ACCOUNT0_LLM_MODEL` | `claude-sonnet-5-5` | P12 |
+| `ACCOUNT0_LLM_CHEAP_MODEL` | `claude-haiku-5-5` | P12 |
+| `ACCOUNT0_LLM_MAX_PDF_PAGES` | `8` | P12 |
+| `ACCOUNT0_TIMEZONE` | `Asia/Kolkata` | P12 |
+| `ACCOUNT0_PUBLIC_URL` | `http://127.0.0.1:3710` | P14 |
+| `ACCOUNT0_ZER0_ISSUER`, `ACCOUNT0_ZER0_CLIENT_ID` (`account0`), `ACCOUNT0_ZER0_CLIENT_SECRET`, `ACCOUNT0_ZER0_TENANT` (optional), `ACCOUNT0_ZER0_DEFAULT_TENANT` (`smalltech`) | unset = local single-tenant mode | P14 |
+| `ACCOUNT0_MCP_TOKEN` | unset = `/mcp` disabled | P14 |
+| `ACCOUNT0_INBOX0_MCP_URL` (`http://127.0.0.1:8001/mcp` locally), `ACCOUNT0_INBOX0_MCP_TOKEN` | unset = Collect month disabled with reason | P14 |
+| `ACCOUNT0_COLLECT_MAX_DOCS` (`150`), `ACCOUNT0_COLLECT_CONCURRENCY` (`3`) | | P14 |
+| `ACCOUNT0_DB_HOST`, `ACCOUNT0_DB_PORT` (`5432`), `ACCOUNT0_DB_NAME` (`account0`), `ACCOUNT0_DB_USER`, `ACCOUNT0_DB_PASSWORD`, `ACCOUNT0_DB_SSLMODE` (`disable` local, `require` hosted) | | P15 |
+| `ACCOUNT0_DOCUMENTS_BUCKET` | unset = local folder | P15 |
+`ACCOUNT0_ANTHROPIC_*` are no longer read from P12 (a startup warning names them if still set).
+
+### Postgres move (P15)
+- Flyway gets **one Postgres migration set**: `db/migration/V1..V14` are translated to Postgres in place
+  (`INTEGER PRIMARY KEY AUTOINCREMENT` → `BIGINT GENERATED BY DEFAULT AS IDENTITY`, `strftime(...)` defaults →
+  `to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')` so stored text timestamps keep their format,
+  0/1 INTEGER flags stay INTEGER, TEXT stays TEXT) and `V15__postgres_baseline_check.sql` asserts nothing (marker).
+  Rewriting applied migrations is safe only because no Postgres database exists yet and the SQLite file is retired.
+- SQL in Java that is SQLite-only (`INSERT OR IGNORE/REPLACE`, `strftime`, `last_insert_rowid()`, `CAST(x AS TEXT)`
+  comparisons, `||` on non-text) is swept with a grep list in the P15 slice and rewritten portably (`ON CONFLICT`,
+  `GeneratedKeyHolder`, Java-side timestamps).
+- `scripts/sqlite-to-postgres.py` copies an existing `data/account0.db` into an empty migrated Postgres database
+  table by table (ids kept, identity sequences reset) — optional, for the user's local data.
+- Assumed: existing features beyond boot are not gated on Postgres (user scope note); their SQL is swept on a
+  best-effort basis and failures outside the GST-pack path are reported, not blocking.
+
+### Deployment (P15)
+One Cloud Run service `account0` (us-central1, domain `account0.smalltech.in`, no run.app URL), one container: the
+Next.js standalone server on `$PORT` 8080 proxies `/api/**`, `/mcp`, `/auth/**`, `/health` to the Spring Boot
+backend on `127.0.0.1:8710` (as today's rewrites). Runtime service account `account0-run` (own secrets, bucket
+objectAdmin on `account0-documents`, Cloud SQL via private IP). CPU always allocated (`--no-cpu-throttling`),
+`max-instances=1`, `min-instances=0`, timeout 900 s, because the extraction and collection workers run in-process
+after the request returns. Deploy: `deploy/deploy.sh` + `.github/workflows/deploy.yml` (workload identity
+`github-actions-deployer`, like sales0). Terraform: infra repo `gcp/ai-agent-boilerplate0/product_account0.tf`,
+database/user in `platform_sql.tf`, secrets list in `platform_runtime_accounts.tf`.
+Assumed: one container running both processes (Next.js + JVM, 1 CPU / 2 GiB) is simpler than two services and keeps
+the single origin the frontend already relies on.
+
 ## Conventions
 - Every table has `tenant_id`; every query filters on `Tenant.current()`.
 - Money: integer paise (`*_paise` columns / JSON fields). GST rates: percent as decimal (e.g. `18`), validated against the slab list {0, 0.1, 0.25, 1.5, 3, 5, 12, 18, 28, 40}.
@@ -48,3 +219,22 @@ data/                      runtime (gitignored): db, documents, inbox
 - Stubs: code and UI label them `STUB:`; API responses include `"stub": true`.
 - REST JSON under `/api/**`; errors `{ "error": "..." }`.
 - Commits: `phase-N: <desc>`; tests + gate script must pass before commit.
+- (P12) LLM transport: `LlmRequest.content` keeps the internal block shape (`text`; `image`/`document` with a base64
+  `source`). `Router0HttpTransport` translates: `text` → text part; `image` → `image_url` data URL (`detail: high`);
+  `document` (PDF) → `PdfPageRenderer` page PNGs + one text part "PDF text layer (may be empty for scans): …".
+  So existing callers (extraction, 3B PDF parse, Q&A) are unchanged. Response: `choices[0].message.content` →
+  text; `usage.prompt_tokens/completion_tokens` → the usage ledger; `finish_reason` `length` → stop reason
+  `max_tokens`, `content_filter` → refusal error; `X-Router0-Request-Id`/`X-Router0-Provider` → `llm_call`. Retries:
+  429 (honour `Retry-After`, ≤ 30 s) and 503, up to 3 attempts; 401 → "router0 rejected ACCOUNT0_LLM_API_KEY";
+  402 → "router0 budget/credits exhausted"; 404 `model_not_found` → "Model '<m>' not available on router0 — check
+  ACCOUNT0_LLM_MODEL"; 413 → re-render at 110 DPI once, then FAILED "document too large for the model". Body
+  ≤ 18 MiB is checked before sending. No `temperature`/`top_p` are sent.
+- (P12) Logging: one structured line per LLM call (`llm.call purpose model provider requestId latencyMs inTok outTok
+  status`) and per pack step (`gstpack.ingest item doc step status latencyMs`); never document bytes, never tokens.
+- (P14) Tenant: `Tenant.current()` reads a request-scoped value set by `SessionFilter` (Zer0 mode) or 1 (local mode);
+  background jobs run inside `Tenant.runAs(tenantId, …)` and carry the tenant on their rows. The folder watcher
+  and C15 Google pollers stay tenant 1 only.
+- (P14) Tokens (ID tokens, identity headers, delegation tokens, MCP bearer, CA link tokens) are never logged;
+  logs carry `sub`, `tenant`, tool/endpoint and decision.
+- (P16) Public CA routes (`/api/ca/**`, `/ca/*`) set `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`,
+  `Cache-Control: no-store`, and are rate-limited to 60 requests/min per IP.

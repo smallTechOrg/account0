@@ -37,3 +37,9 @@ Run start: 2026-11-10 03:47 (autonomous overnight build, branch feature/account0
   4. 2B: POSSIBLE_MATCH / AMOUNT_MISMATCH lines cannot be "accepted" by the user yet (they are left out of 4A(5)); an invoice claimed provisionally (no 2B) and later matched in another month's 2B can be double counted.
   5. Ledger (#22 rest): no PF/ESI postings, salary payable not cleared by bank, no forex gain/loss or bank charges, challan suspense not reconciled with bank lines.
   6. GSTR-1 JSON is best-effort portal shape - validate in the offline tool. UI e2e covers one happy path; P10 UI changes are only smoke-tested (HTTP 200).
+
+## Build: GST invoice pack (SMA-155) — run start 2026-12-06 13:45 IST, branch feature/gst-invoice-pack-20261206-1345-v0.1 (also in inbox0, zer0)
+- Intake: question tool worked for all rounds. Answers redirected scope twice (In/Out are in all mailboxes; Cloud Run in this build) — the "Direction" follow-up was worth asking: the first message and round-1 answer contradicted each other.
+- router0 accepts text + image_url only, no PDF parts -> account0 must rasterise PDF pages (PDFBox) before LLM calls. Lesson: check the gateway's content-part support before speccing document extraction through it.
+- gcloud CLI and Chrome were both signed out at start; user re-authenticated. Lesson: probe `gcloud sql instances list` and the dashboard login in the preflight, before intake ends.
+- Secrets: Claude created router0 tokens in Chrome but the user pasted values into .env (Claude never handles token values); validated with a real call printing only OK.
