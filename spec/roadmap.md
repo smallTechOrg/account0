@@ -161,7 +161,7 @@ not gate them beyond compile/boot — except that their migrations must keep app
 - Slices (disjoint):
   | Slice | Owns | Depends on |
   |---|---|---|
-  | `a0-postgres` | translated `db/migration/V1..V14`, `V15__postgres_baseline_check.sql`, datasource config, SQL dialect sweep in repositories, `scripts/sqlite-to-postgres.py`, `scripts/lib.sh` (gate DB = fresh Postgres database per run) | — |
+  | `a0-postgres` | translated `db/migration/V1..V15`, `V16__postgres_baseline_check.sql`, datasource config, SQL dialect sweep in repositories, `scripts/sqlite-to-postgres.py`, `scripts/lib.sh` (gate DB = fresh Postgres database per run) | — |
   | `a0-docstore` | `documents/DocumentStore.java`, `LocalFolderStore.java`, `GcsStore.java` (+ test against a fake GCS HTTP server), callers switched in `documents/DocumentService.java` | — |
   | `a0-deploy` | `Dockerfile` (multi-stage: Gradle bootJar + Next standalone; JRE 25 + Node 22.16 runtime), `deploy/deploy.sh`, `.github/workflows/{ci,deploy}.yml`, `deploy/start.sh` | — |
   | `i0-postgres-deploy` | inbox0: see inbox0 roadmap › Phase 5 (P15) | — |
@@ -169,7 +169,7 @@ not gate them beyond compile/boot — except that their migrations must keep app
   | `zer0-registration` | zer0: `deploy/deploy.sh` `MCP_AGENTS` += `account0|https://account0.smalltech.in/mcp`, `inbox0|https://inbox0.smalltech.in/mcp`; `ZER0_OIDC_CLIENTS` += the two callback URLs; `ZER0_AGENT_LINK_SCOPES` | zer0 Phase 4 merged |
   Secrets (values never in git): account0 — `account0-db-password`, `account0-llm-api-key`, `account0-zer0-client-secret`, `account0-mcp-token`, `account0-secret-key`, and read access to `inbox0-mcp-token-account0`; inbox0 — see inbox0 roadmap.
 - Gate: `./scripts/gate-p15.sh` (account0) = `./gradlew compileJava` + boot on a fresh **local Postgres** database
-  (`ACCOUNT0_DB_HOST=127.0.0.1`, db `account0_gate_<rand>`): all migrations V1–V15 apply, `/health` UP → the P12
+  (`ACCOUNT0_DB_HOST=127.0.0.1`, db `account0_gate_<rand>`): all migrations V1–V16 apply, `/health` UP → the P12
   flow (`gate_p12.py`, real router0) on Postgres + `GcsStore` test → `docker build .` → after the deploy workflow
   ran: `./scripts/smoke-hosted.sh https://account0.smalltech.in` (`/health` UP with db=postgres, `/mcp` without
   bearer → 401, `/auth/zer0/login` → 302 to the production Zer0 issuer). Infra: `terraform -chdir=gcp/ai-agent-boilerplate0
@@ -185,8 +185,8 @@ not gate them beyond compile/boot — except that their migrations must keep app
 - Slices (disjoint):
   | Slice | Owns | Depends on |
   |---|---|---|
-  | `share-backend` | `db/migration/V16__ca_share.sql`, `gstpack/ShareLinkService.java`, `gstpack/CaController.java`, rate limiter | — |
-  | `hints-backend` | `gstpack/GapHintService.java`, dismiss endpoint in `gstpack/PackController.java` (only the `hints` field + dismiss route) | `V16` table `gst_pack_hint_dismissal` (contract above) |
+  | `share-backend` | `db/migration/V17__ca_share.sql`, `gstpack/ShareLinkService.java`, `gstpack/CaController.java`, rate limiter | — |
+  | `hints-backend` | `gstpack/GapHintService.java`, dismiss endpoint in `gstpack/PackController.java` (only the `hints` field + dismiss route) | `V17` table `gst_pack_hint_dismissal` (contract above) |
   | `share-ui` | `frontend/app/gst-pack/SharePanel.tsx`, `frontend/app/ca/[token]/page.tsx` | API contract |
   | `hints-ui` | `frontend/app/gst-pack/HintsPanel.tsx` | API contract |
   | `gate-p16` | `scripts/p16/seed-packs.sql` (4 months of pack rows for tenant 1: vendor "Cloudly" in Aug–Oct but not Nov; Out series INV-0040..0046 with 0043 missing), `scripts/gate-p16.sh`, `scripts/gate_p16.py`, `scripts/ui_p16.mjs` | contracts only |

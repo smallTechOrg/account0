@@ -19,6 +19,8 @@ export type CollectionRun = {
   duplicates: number;
   failed: number;
   notFetchedLimit: number;
+  /** Re-asked email-body renderings whose row switched to the vendor's own PDF (absent from older servers). */
+  docsUpgraded?: number;
   message: string | null;
   startedAt: string | null;
   finishedAt: string | null;
@@ -72,6 +74,11 @@ export function extraCounterLine(r: CollectionRun): string {
   if (n(r.docsSkippedKnown) > 0) parts.push(`Already collected ${n(r.docsSkippedKnown)}`);
   if (n(r.notFetchedLimit) > 0) parts.push(`Not fetched (limit) ${n(r.notFetchedLimit)}`);
   return parts.join(" · ");
+}
+
+/** "Upgraded to vendor PDF: N" when a run swapped email-body renderings for the vendor's PDF, else "". */
+export function upgradedLine(r: CollectionRun): string {
+  return n(r.docsUpgraded) > 0 ? `Upgraded to vendor PDF: ${n(r.docsUpgraded)}` : "";
 }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];

@@ -199,6 +199,113 @@ public class PackIngestService {
         audit.record(ACTOR, "gst_pack_item", survivor, "merge_duplicate", "source", null, "document #" + documentId, reason + "; draft #" + invoiceId + " rejected; transient row " + itemId + " removed");
     }
 
+    // ---------------------------------------------------------------- upgrade to the vendor PDF (C17)
+    /** The row as it was before its body rendering was swapped for the vendor document. */
+    public record UpgradeSnapshot(long itemId, long oldDocumentId, Map<String, Object> row, String fxRate, String oldInvoiceNo) {}
+    /** upgraded = the row now uses the vendor document; otherwise reason says why the row was kept as it was. */
+    public record UpgradeResult(boolean upgraded, String reason, List<String> notes) {}
+
+    /** Points the row at the new document (PROCESSING) and remembers the row so it can be restored or its user choices re-applied. */
+    @Transactional
+    public UpgradeSnapshot beginUpgrade(long itemId, long newDocumentId) {
+        Map<String, Object> row = new LinkedHashMap<>(repo.item(itemId));
+        long oldDoc = ((Number) row.get("document_id")).longValue();
+        String fx = null;
+        if (row.get("invoice_id") != null) {
+            Object r = invoices.get(((Number) row.get("invoice_id")).longValue()).get("fx_rate");
+            fx = r == null ? null : r.toString();
+        }
+        Map<String, Object> u = new LinkedHashMap<>();
+        u.put("document_id", newDocumentId); u.put("status", "PROCESSING");
+        repo.update(itemId, u);
+        return new UpgradeSnapshot(itemId, oldDoc, row, fx, extractedInvoiceNo(oldDoc));
+    }
+
+    /**
+     * After the vendor document's extraction: FAILED → the row is restored; otherwise the previous draft is rejected, the
+     * user's choices (excluded, USER direction, FX rate) are re-applied, a changed invoice number adds UPGRADED_DOCUMENT,
+     * and the source row follows the new document. One audit entry "upgrade_document". Not one transaction on purpose:
+     * a refused re-application (e.g. a closed period) is caught and noted, and must not mark the whole step rollback-only.
+     */
+    public UpgradeResult finishUpgrade(UpgradeSnapshot snap, long newDocumentId, long sourceId, String fetchSource, String linkHost) {
+        long itemId = snap.itemId();
+        Map<String, Object> old = snap.row();
+        Map<String, Object> item = repo.itemByDocument(newDocumentId);
+        if (item != null && !List.of("INCLUDED", "EXCLUDED", "SKIPPED").contains(String.valueOf(item.get("status")))) {
+            String why = item.get("fail_reason") == null ? "extraction did not finish" : item.get("fail_reason").toString();
+            Map<String, Object> u = new LinkedHashMap<>();
+            for (String c : ITEM_RESTORE) u.put(c, old.get(c));
+            repo.update(itemId, u);
+            audit.record(ACTOR, "gst_pack_item", itemId, "upgrade_document_failed", "document_id", newDocumentId, snap.oldDocumentId(),
+                    "vendor PDF could not be read (" + why + "); kept the email-body version");
+            return new UpgradeResult(false, "the vendor PDF could not be read (" + why + "); kept the email-body version", List.of());
+        }
+        List<String> notes = new ArrayList<>();
+        Long oldInvoice = old.get("invoice_id") == null ? null : ((Number) old.get("invoice_id")).longValue();
+        Long newInvoice = item == null || item.get("invoice_id") == null ? null : ((Number) item.get("invoice_id")).longValue();
+        String reason = "replaced by the vendor PDF (document #" + newDocumentId + ")";
+        if (oldInvoice != null && !oldInvoice.equals(newInvoice)) {
+            try { invoices.reject(oldInvoice, reason); }
+            catch (ApiException e) {
+                jdbc.update("UPDATE invoice SET status='REJECTED' WHERE tenant_id=? AND id=?", com.account0.common.Tenant.current(), oldInvoice);
+                audit.record(ACTOR, "invoice", oldInvoice, "reject", "status", "DRAFT", "REJECTED", reason);
+            }
+        }
+        jdbc.update("UPDATE document SET duplicate_of=?, error=? WHERE tenant_id=? AND id=?", newDocumentId, "Replaced by the vendor PDF (document #" + newDocumentId + ")",
+                com.account0.common.Tenant.current(), snap.oldDocumentId());
+        repo.updateSourceFetch(sourceId, fetchSource, linkHost, newDocumentId);
+        if (item == null) {   // its dedupe key matched another row: merged into it as a source (normal duplicate rule)
+            audit.record(ACTOR, "gst_pack_item", itemId, "upgrade_document", "document_id", snap.oldDocumentId(), newDocumentId,
+                    "email body → vendor PDF" + (linkHost == null ? "" : " (" + linkHost + ")") + "; same invoice as another row, merged into it");
+            return new UpgradeResult(true, null, List.of());
+        }
+        String status = String.valueOf(item.get("status"));
+        if (newInvoice != null) {
+            Object oldDir = old.get("direction");
+            if ("USER".equals(old.get("direction_source")) && oldDir != null) {
+                try { setDirection(itemId, oldDir.toString()); }
+                catch (ApiException e) { notes.add("could not keep your In/Out choice: " + e.getMessage()); }
+            }
+            if (snap.fxRate() != null) {
+                Map<String, Object> inv = invoices.get(newInvoice);
+                if (inv.get("fx_rate") == null && inv.get("currency") != null && !"INR".equals(inv.get("currency"))) {
+                    try { setFx(itemId, snap.fxRate()); }
+                    catch (ApiException e) { notes.add("could not keep your FX rate: " + e.getMessage()); }
+                }
+            }
+            if ("EXCLUDED".equals(old.get("status")) && "INCLUDED".equals(repo.item(itemId).get("status"))) {
+                Map<String, Object> u = new LinkedHashMap<>(); u.put("status", "EXCLUDED"); u.put("exclude_reason", old.get("exclude_reason"));
+                repo.update(itemId, u);
+                status = "EXCLUDED";
+            }
+        }
+        String newNo = extractedInvoiceNo(newDocumentId), oldNo = snap.oldInvoiceNo();
+        boolean contradicts = oldNo != null && newNo != null && !Objects.equals(normInvoiceNo(oldNo), normInvoiceNo(newNo));
+        if (contradicts) {
+            Map<String, Object> cur = repo.item(itemId);
+            List<Object> fl = new ArrayList<>();
+            try { fl.addAll(om.readValue(String.valueOf(cur.get("flags_json")), new TypeReference<List<Object>>() {})); } catch (Exception ignored) { }
+            fl.add(Flag.warn("document", "UPGRADED_DOCUMENT", "The vendor PDF shows invoice " + newNo + "; the email body showed " + oldNo
+                    + ". Your choices on this row were kept — check."));
+            Map<String, Object> u = new LinkedHashMap<>(); u.put("flags_json", json(fl));
+            repo.update(itemId, u);
+        }
+        audit.record(ACTOR, "gst_pack_item", itemId, "upgrade_document", "document_id", snap.oldDocumentId(), newDocumentId,
+                "email body → vendor PDF" + (linkHost == null ? " (" + fetchSource + ")" : " (" + linkHost + ")") + "; status " + old.get("status") + " → " + status
+                        + (contradicts ? "; invoice number changed " + oldNo + " → " + newNo + " (flagged)" : "")
+                        + (notes.isEmpty() ? "" : "; " + String.join("; ", notes)));
+        return new UpgradeResult(true, null, notes);
+    }
+
+    static final List<String> ITEM_RESTORE = List.of("document_id", "period", "direction", "direction_source", "period_source", "status", "exclude_reason",
+            "skip_reason", "fail_reason", "forced_include", "invoice_id", "dedupe_key", "flags_json");
+
+    private String extractedInvoiceNo(long documentId) {
+        String raw = repo.latestExtraction(documentId);
+        if (raw == null) return null;
+        try { return ExtractionMapper.v(om.readTree(raw).get("invoice_no")); } catch (Exception e) { return null; }
+    }
+
     // ---------------------------------------------------------------- rules
     /** agent.md › Direction decision: GSTIN, then our legal/trade name, then the AI's our_role (≥ 0.8). Deterministic beats AI. */
     static Decision decideDirection(JsonNode j, String ourGstin, String legal, String trade) {

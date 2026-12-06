@@ -85,6 +85,10 @@ test("source labels: manual vs Gmail, and multiple sources", () => {
   assert.equal(sourceLabel(manual), "Manual upload · you");
   assert.equal(sourceLabel({ ...manual, uploadedBy: "ravi@acme.in" }), "Manual upload · ravi@acme.in");
   assert.equal(sourceLabel(gmail), "Gmail · admin@acme.in");
+  assert.equal(sourceLabel({ ...gmail, fetchSource: "attachment" }), "Gmail · admin@acme.in");
+  assert.equal(sourceLabel({ ...gmail, fetchSource: "hosted_link", linkHost: "pay.stripe.com" }), "Gmail · admin@acme.in · vendor PDF (pay.stripe.com)");
+  assert.equal(sourceLabel({ ...gmail, fetchSource: "hosted_link", linkHost: null }), "Gmail · admin@acme.in · vendor PDF");
+  assert.equal(sourceLabel({ ...gmail, fetchSource: "body_render" }), "Gmail · admin@acme.in · email body");
   assert.equal(sourcesSummary([manual]), "Manual upload · you");
   assert.equal(sourcesSummary([manual, gmail]), "2 sources");
   assert.equal(sourcesSummary([]), "—");

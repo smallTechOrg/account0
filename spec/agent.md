@@ -85,6 +85,10 @@ collect(tenant, period, trigger, subject):          # subject = session delegati
   run.update(mailboxes_total, mailboxes_searched, emails_found)
   todo = [c for each candidate c, each document part p (attachments, or body when body_candidate)
           if not source_exists(GMAIL, c.mailbox, c.message_id, p.id)]       # keyed → re-run fetches nothing
+  recheck = [known body parts still fetch_source=body_render (or NULL) and their row's own document]  # architecture.md
+  for part in recheck (after todo, within ACCOUNT0_COLLECT_MAX_DOCS): get_invoice_document(body=true);
+      hosted_link|attachment with new bytes → swap the row's document, extract once, keep user choices, docs_upgraded++
+      else → docs_skipped_known (no LLM call)
   for part in todo[:ACCOUNT0_COLLECT_MAX_DOCS] with ACCOUNT0_COLLECT_CONCURRENCY workers:
       bytes = inbox0.get_invoice_document(c.mailbox, c.message_id, attachment_id=p.id | body=true)  # tok() fresh
       doc  = DocumentService.store(bytes)            # SHA-256 duplicate → add source to existing item, count duplicate

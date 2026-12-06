@@ -163,6 +163,14 @@ marking, source (Gmail mailbox + link to the email, or Manual upload + who uploa
   skipped (non-invoices), duplicates, failed — updating every ~1.5 s; finishes with a one-line summary.
 - Re-running a month is safe: sources already collected (same mailbox + message + attachment) are not fetched or
   extracted again (no repeat LLM spend).
+- **Upgrade to the vendor PDF**: a Gmail source collected as a PDF rendering of the email body (inbox0 `source` =
+  `body_render`) is re-asked on every later Collect month. When inbox0 now returns the vendor's real document
+  (`hosted_link`, e.g. a Stripe receipt PDF from pay.stripe.com, or `attachment`) with different bytes, the row switches
+  to that document and is extracted once more (one LLM call); the user's choices on the row (excluded, In/Out picked
+  by hand, FX rate) are kept. If the vendor PDF shows a different invoice number than the email body did, the row keeps
+  the choices and gets the warning flag `UPGRADED_DOCUMENT` ("check"). Still a rendering, or the same bytes → counted as
+  already collected, no LLM call. The run reports "Upgraded to vendor PDF: N"; a row's source reads "Gmail · <mailbox> ·
+  vendor PDF (pay.stripe.com)" or "Gmail · <mailbox> · email body".
 - One running collection per (tenant, month); a second click shows the running one.
 - Allowed only when (a) the person is signed in via Zer0 (C18), (b) a Zer0 tenant admin enabled the agent link
   account0 → inbox0 with scope `inbox0:invoices.read`, (c) the person has a role on both account0 (editor+) and
@@ -172,7 +180,10 @@ marking, source (Gmail mailbox + link to the email, or Manual upload + who uploa
 **Success criteria (P14)**
 - [ ] With fake Gmail holding 2 mailboxes × fixture emails (incl. one in Sent, one HTML receipt, one resend in the
       other mailbox, one proforma), `collect_month 2026-11` yields the expected rows with source = mailbox + email link,
-      progress counters ending at the expected numbers, and a second run fetching 0 documents.
+      progress counters ending at the expected numbers, and a second run fetching 0 documents (the HTML receipt is only
+      re-asked, still a rendering: counted as already collected, no LLM call).
+- [ ] When inbox0 then offers the HTML receipt's vendor PDF (`hosted_link`), the next run reports 1 upgraded with one
+      LLM call, the row keeps its figures and user choices and shows "vendor PDF (<host>)"; the run after that is a no-op.
 - [ ] With the agent link disabled in Zer0 the run fails with the link reason and makes no inbox0 call.
 
 ## C18 Zer0 sign-in, tenants and MCP [planned P14]
@@ -242,7 +253,15 @@ Admin consent once for the Workspace domain; inbox0 reads an allowlist of mailbo
   needs-direction), `skippedNonInvoice` (SKIPPED row), `duplicates` (same SHA-256 as a document already in the pack, no
   extraction; or its extraction gave the dedupe key of an existing row, merged as a source) or `failed` (unsupported
   type, checksum mismatch, extraction FAILED); `failed` also counts parts whose fetch inbox0 refused. `emailsFound` =
-  distinct (mailbox, message) candidates; `docsSkippedKnown` = parts already collected (same mailbox + message + part).
+  distinct (mailbox, message) candidates; `docsSkippedKnown` = parts already collected (same mailbox + message + part),
+  including body renderings that were re-asked and not upgraded; `docsUpgraded` = re-asked body renderings whose row
+  switched to the vendor document (not counted in `docsFetched` or the outcome counters).
+- Assumed (C17 upgrade): only a body source that is its row's own document is re-asked (a body rendering merged into
+  another row as a duplicate source is left alone), and not while the row is PROCESSING or its invoice is CONFIRMED.
+  The vendor PDF counts toward `ACCOUNT0_COLLECT_MAX_DOCS` after new parts. A vendor PDF whose bytes are already in the
+  pack, a refused re-fetch, or a failed extraction of the vendor PDF keep the row exactly as it was (the last two add a
+  note to the run message). Rows collected before V15 are backfilled: part `body` → `body_render`, any other Gmail part
+  → `attachment`; a GMAIL `body` source with no `fetch_source` is treated as `body_render`.
 - Assumed (P14): collected documents are extracted by the collection's own workers (≤ `ACCOUNT0_COLLECT_CONCURRENCY`
   router0 calls in flight), not queued behind the single upload `ExtractionWorker`, so the run's counters are final when
   it ends. A RUNNING run found at startup is marked INTERRUPTED (a re-run continues; nothing is fetched twice).

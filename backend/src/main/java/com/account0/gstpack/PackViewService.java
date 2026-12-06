@@ -165,6 +165,7 @@ public class PackViewService {
             Map<String, Object> x = new LinkedHashMap<>();
             x.put("kind", s.get("kind")); x.put("mailbox", s.get("mailbox")); x.put("emailLink", s.get("email_link")); x.put("emailDate", s.get("email_date"));
             x.put("subject", s.get("email_subject")); x.put("uploadedBy", s.get("uploaded_by")); x.put("collectedAt", s.get("collected_at"));
+            x.put("fetchSource", s.get("fetch_source")); x.put("linkHost", s.get("link_host"));
             sl.add(x);
         }
         m.put("sources", sl);

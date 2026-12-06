@@ -18,7 +18,7 @@ public class PackRepository {
     public PackRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     static final Set<String> ITEM_COLUMNS = Set.of("period", "direction", "direction_source", "period_source", "status", "exclude_reason",
-            "skip_reason", "fail_reason", "forced_include", "invoice_id", "dedupe_key", "flags_json");
+            "skip_reason", "fail_reason", "forced_include", "invoice_id", "dedupe_key", "flags_json", "document_id");
 
     public long insertItem(String period, long documentId) {
         GeneratedKeyHolder kh = new GeneratedKeyHolder();
@@ -40,23 +40,58 @@ public class PackRepository {
     public record GmailPart(String mailbox, String messageId, String threadId, String attachmentId, String filename, String emailLink,
                             String emailDate, String subject, String from, String directionHint) {}
 
-    /** True when this exact Gmail part (mailbox + message + part) was already collected: a re-run never fetches it again. */
-    public boolean gmailSourceExists(String mailbox, String messageId, String attachmentId) {
-        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM gst_pack_source WHERE tenant_id=? AND kind='GMAIL' AND mailbox=? AND message_id=? AND attachment_id=?",
-                Integer.class, Tenant.current(), mailbox, messageId, attachmentId);
-        return n != null && n > 0;
+    /**
+     * The GMAIL source row of this exact part with what the upgrade check needs (its row's document, status and invoice
+     * status), or null when the part was never collected.
+     */
+    public Map<String, Object> gmailSource(String mailbox, String messageId, String attachmentId) {
+        List<Map<String, Object>> r = jdbc.queryForList("""
+                SELECT s.id, s.item_id, s.document_id, s.fetch_source, s.link_host, i.document_id AS item_document_id, i.status AS item_status,
+                       inv.status AS invoice_status, d.sha256 AS document_sha
+                FROM gst_pack_source s
+                JOIN gst_pack_item i ON i.id=s.item_id AND i.tenant_id=s.tenant_id
+                LEFT JOIN invoice inv ON inv.id=i.invoice_id AND inv.tenant_id=i.tenant_id
+                LEFT JOIN document d ON d.id=s.document_id AND d.tenant_id=s.tenant_id
+                WHERE s.tenant_id=? AND s.kind='GMAIL' AND s.mailbox=? AND s.message_id=? AND s.attachment_id=? ORDER BY s.id LIMIT 1""",
+                Tenant.current(), mailbox, messageId, attachmentId);
+        return r.isEmpty() ? null : r.get(0);
     }
 
-    public long insertGmailSource(long itemId, GmailPart p, long documentId, long runId) {
+    /**
+     * True when a collected part is a PDF rendering of the email body that may now be available as the vendor's own
+     * document: part {@code body}, fetch_source body_render (or NULL = pre-V15), still its row's own document, the row
+     * not PROCESSING and its invoice not CONFIRMED (architecture.md › Upgrade of body renderings).
+     */
+    public static boolean upgradable(Map<String, Object> src) {
+        if (src == null) return false;
+        Object fs = src.get("fetch_source");
+        if (fs != null && !"body_render".equals(fs)) return false;
+        if (src.get("document_id") == null || !Objects.equals(num(src.get("document_id")), num(src.get("item_document_id")))) return false;
+        if ("PROCESSING".equals(src.get("item_status"))) return false;
+        return !"CONFIRMED".equals(src.get("invoice_status"));
+    }
+
+    private static Long num(Object o) { return o instanceof Number n ? n.longValue() : null; }
+
+    public void updateSourceFetch(long sourceId, String fetchSource, String linkHost, long documentId) {
+        jdbc.update("UPDATE gst_pack_source SET fetch_source=?, link_host=?, document_id=? WHERE tenant_id=? AND id=?",
+                fetchSource, linkHost, documentId, Tenant.current(), sourceId);
+    }
+
+    public long insertGmailSource(long itemId, GmailPart p, long documentId, long runId) { return insertGmailSource(itemId, p, documentId, runId, null, null); }
+
+    public long insertGmailSource(long itemId, GmailPart p, long documentId, long runId, String fetchSource, String linkHost) {
         GeneratedKeyHolder kh = new GeneratedKeyHolder();
         jdbc.update(c -> {
             PreparedStatement ps = c.prepareStatement("""
                     INSERT INTO gst_pack_source(tenant_id, item_id, kind, mailbox, message_id, thread_id, attachment_id, email_link, email_date,
-                      email_subject, email_from, collection_run_id, document_id, direction_hint, collected_at) VALUES (?,?,'GMAIL',?,?,?,?,?,?,?,?,?,?,?,?)""",
+                      email_subject, email_from, collection_run_id, document_id, direction_hint, collected_at, fetch_source, link_host)
+                    VALUES (?,?,'GMAIL',?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     Statement.RETURN_GENERATED_KEYS);
             ps.setLong(1, Tenant.current()); ps.setLong(2, itemId); ps.setString(3, p.mailbox()); ps.setString(4, p.messageId()); ps.setString(5, p.threadId());
             ps.setString(6, p.attachmentId()); ps.setString(7, p.emailLink()); ps.setString(8, p.emailDate()); ps.setString(9, p.subject()); ps.setString(10, p.from());
-            ps.setLong(11, runId); ps.setLong(12, documentId); ps.setString(13, p.directionHint()); ps.setString(14, Instant.now().toString()); return ps; }, kh);
+            ps.setLong(11, runId); ps.setLong(12, documentId); ps.setString(13, p.directionHint()); ps.setString(14, Instant.now().toString());
+            ps.setString(15, fetchSource); ps.setString(16, linkHost); return ps; }, kh);
         return kh.getKey().longValue();
     }
 

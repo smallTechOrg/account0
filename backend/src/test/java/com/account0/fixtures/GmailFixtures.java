@@ -140,6 +140,10 @@ public class GmailFixtures {
         Files.createDirectories(root.resolve(TOOLS).resolve("body-renderings"));
         Path rendered = root.resolve(TOOLS).resolve("body-renderings/19a7b84c2e6d1205.pdf");
         receiptPdf(rendered, msgs.stream().filter(m -> "html_receipt".equals(m.role())).findFirst().orElseThrow());
+        // the vendor's own PDF behind the receipt email's "Download invoice" link (served by the fake as hosted_link
+        // once the gate switches it on: POST /_fake/hosted)
+        Files.createDirectories(root.resolve(TOOLS).resolve("hosted"));
+        vendorPdf(root.resolve(TOOLS).resolve("hosted/19a7b84c2e6d1205.pdf"));
 
         // expected.json
         Map<String, Object> exp = new LinkedHashMap<>();
@@ -168,10 +172,10 @@ public class GmailFixtures {
         exp.put("messages", messages);
         exp.put("counters", ordered("mailboxesTotal", 2, "mailboxesSearched", 2, "emailsFound", 7, "docsFetched", 7,
                 "docsSkippedKnown", 0, "invoicesExtracted", 5, "skippedNonInvoice", 1, "duplicates", 1, "failed", 0,
-                "notFetchedLimit", 0));
+                "notFetchedLimit", 0, "docsUpgraded", 0));
         exp.put("countersRerun", ordered("mailboxesTotal", 2, "mailboxesSearched", 2, "emailsFound", 7, "docsFetched", 0,
                 "docsSkippedKnown", 7, "invoicesExtracted", 0, "skippedNonInvoice", 0, "duplicates", 0, "failed", 0,
-                "notFetchedLimit", 0));
+                "notFetchedLimit", 0, "docsUpgraded", 0));
         Map<String, Object> receipt = new LinkedHashMap<>();
         receipt.put("party", "Ledgerline Software Pvt Ltd");
         receipt.put("partyGstin", LEDGERLINE_GSTIN);
@@ -187,6 +191,16 @@ public class GmailFixtures {
         receipt.put("mailbox", TOOLS);
         receipt.put("message_id", "19a7b84c2e6d1205");
         exp.put("htmlReceipt", receipt);
+        Map<String, Object> hosted = new LinkedHashMap<>();
+        hosted.put("mailbox", TOOLS);
+        hosted.put("message_id", "19a7b84c2e6d1205");
+        hosted.put("link_host", "pay.stripe.com");
+        hosted.put("sha256", sha256(root.resolve(TOOLS).resolve("hosted/19a7b84c2e6d1205.pdf")));
+        exp.put("hostedReceipt", hosted);
+        // after POST /_fake/hosted: the receipt row switches to the vendor PDF (one extraction), the rest stays known
+        exp.put("countersUpgrade", ordered("mailboxesTotal", 2, "mailboxesSearched", 2, "emailsFound", 7, "docsFetched", 0,
+                "docsSkippedKnown", 6, "invoicesExtracted", 0, "skippedNonInvoice", 0, "duplicates", 0, "failed", 0,
+                "notFetchedLimit", 0, "docsUpgraded", 1));
         // rows: fixture ids from fixtures/gst-pack/expected.json + "R" (the HTML receipt)
         Map<String, Object> rows = new LinkedHashMap<>();
         rows.put("in", List.of(1, 2, 4, "R"));
@@ -285,6 +299,37 @@ public class GmailFixtures {
         d.kv("Total (Rs)", GstPackFixtures.inr(R_TOTAL));
         d.gap();
         d.left("Payment received on 18-Nov-2026 by card ending 4242. Thank you!");
+        d.save(out);
+    }
+
+    /** Ledgerline's own invoice PDF (what Stripe's hosted invoice page serves): same figures as the receipt, no email header. */
+    static void vendorPdf(Path out) throws Exception {
+        GstPackFixtures.Doc d = new GstPackFixtures.Doc(PDRectangle.A4, false);
+        d.info("Invoice " + R_NO, "Ledgerline Software Pvt Ltd");
+        d.left("Ledgerline Software Pvt Ltd", true);
+        d.left("No. 9, 3rd Main, Indiranagar, Bengaluru, Karnataka 560038");
+        d.left("GSTIN: " + LEDGERLINE_GSTIN + "   PAN: AADCL4417P   billing@ledgerline.example");
+        d.gap();
+        d.title("TAX INVOICE");
+        d.kv("Invoice number", R_NO);
+        d.kv("Date of issue", "18 November 2026");
+        d.kv("Date paid", "18 November 2026");
+        d.kv("Place of supply", "29-Karnataka");
+        d.gap();
+        d.left("Bill to", true);
+        d.left(GstPackFixtures.OUR_NAME);
+        d.left("GSTIN " + GstPackFixtures.OUR_GSTIN);
+        d.gap();
+        d.table(new String[]{"#", "Description", "SAC", "Qty", "Amount (Rs)"}, new String[][]{
+                {"1", "Ledgerline Books Pro - monthly plan, 1-30 Nov 2026 (10 users)", "997331", "1", GstPackFixtures.inr(R_TAXABLE)}});
+        d.gap();
+        d.kv("Subtotal (taxable value)", GstPackFixtures.inr(R_TAXABLE));
+        d.kv("CGST 9%", GstPackFixtures.inr(R_CGST));
+        d.kv("SGST 9%", GstPackFixtures.inr(R_SGST));
+        d.kv("Total (Rs)", GstPackFixtures.inr(R_TOTAL));
+        d.kv("Amount paid (Rs)", GstPackFixtures.inr(R_TOTAL));
+        d.gap();
+        d.left("Paid by Visa ending 4242. Questions? Contact billing@ledgerline.example");
         d.save(out);
     }
 

@@ -98,7 +98,8 @@
     "skippedNonInvoice" : 1,
     "duplicates" : 1,
     "failed" : 0,
-    "notFetchedLimit" : 0
+    "notFetchedLimit" : 0,
+    "docsUpgraded" : 0
   },
   "countersRerun" : {
     "mailboxesTotal" : 2,
@@ -110,7 +111,8 @@
     "skippedNonInvoice" : 0,
     "duplicates" : 0,
     "failed" : 0,
-    "notFetchedLimit" : 0
+    "notFetchedLimit" : 0,
+    "docsUpgraded" : 0
   },
   "htmlReceipt" : {
     "party" : "Ledgerline Software Pvt Ltd",
@@ -126,6 +128,25 @@
     "totalPaise" : 589882,
     "mailbox" : "tools@acme.test",
     "message_id" : "19a7b84c2e6d1205"
+  },
+  "hostedReceipt" : {
+    "mailbox" : "tools@acme.test",
+    "message_id" : "19a7b84c2e6d1205",
+    "link_host" : "pay.stripe.com",
+    "sha256" : "cf960a8f147174687bd1857639b3c383c268bb1481f64ead846a528078294bda"
+  },
+  "countersUpgrade" : {
+    "mailboxesTotal" : 2,
+    "mailboxesSearched" : 2,
+    "emailsFound" : 7,
+    "docsFetched" : 0,
+    "docsSkippedKnown" : 6,
+    "invoicesExtracted" : 0,
+    "skippedNonInvoice" : 0,
+    "duplicates" : 0,
+    "failed" : 0,
+    "notFetchedLimit" : 0,
+    "docsUpgraded" : 1
   },
   "rows" : {
     "in" : [ 1, 2, 4, "R" ],

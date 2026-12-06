@@ -57,7 +57,8 @@ backend/src/main/java/com/account0/
   mcp/        McpController (POST /mcp), McpTools (collect_month, month_summary) (P14)
   documents/  DocumentStore, LocalFolderStore (P15), GcsStore (P15)
 backend/src/main/resources/
-  db/migration/V13__gst_pack.sql (P12), V14__zer0_collection.sql (P14), V16__ca_share.sql (P16)
+  db/migration/V13__gst_pack.sql (P12), V14__zer0_collection.sql (P14), V15__gst_pack_fetch_source.sql (P14 upgrade),
+               V17__ca_share.sql (P16)
   prompts/    (unchanged: prompts stay Java text blocks in extraction/ExtractionPrompt.java)
 frontend/app/gst-pack/page.tsx         month pack (P12), collect progress (P14), share panel (P16)
 frontend/app/ca/[token]/page.tsx        CA's read-only month view (P16)
@@ -67,23 +68,24 @@ scripts/gate-p12.sh .. gate-p16.sh      phase gates (+ gate_p12.py, gate_p14.py,
 scripts/p14/                            local e2e helpers: seed-zer0.sql, mint_identity.py, start-stack.sh
 Dockerfile, deploy/deploy.sh, .github/workflows/{ci,deploy}.yml   (P15)
 ```
-Assumed: V15 is reserved for the P15 Postgres switch (see § Postgres move); P16 therefore uses V16.
+Assumed: V15 went to the P14 vendor-PDF upgrade (fetch source on Gmail sources), so the P15 Postgres marker is V16 and
+P16 uses V17.
 
 ## GST month pack (C16–C21)
 
-### Data (V13, V14, V16)
+### Data (V13, V14, V15, V17)
 | Table | Columns | Notes |
 |---|---|---|
 | `gst_pack_item` (V13) | `id`, `tenant_id`, `period` (YYYY-MM), `direction` (`IN`/`OUT`/null), `direction_source` (`GSTIN`/`NAME`/`AI`/`MAILBOX`/`USER`), `period_source` (`INVOICE_DATE`/`EMAIL_DATE`/`UPLOAD_MONTH`), `status` (`PROCESSING`/`INCLUDED`/`EXCLUDED`/`SKIPPED`/`FAILED`), `exclude_reason`, `skip_reason`, `forced_include` (0/1), `document_id` → document, `invoice_id` → invoice (null when skipped/failed), `dedupe_key`, `created_at`, `updated_at` | UNIQUE (`tenant_id`, `dedupe_key`) where `dedupe_key` is not null. Figures are read from the linked `invoice` (one source of truth). |
-| `gst_pack_source` (V13) | `id`, `tenant_id`, `item_id`, `kind` (`MANUAL`/`GMAIL`), `mailbox`, `message_id`, `thread_id`, `attachment_id` (inbox0's stable part id, or `body`), `email_link`, `email_date`, `email_subject`, `email_from`, `uploaded_by`, `collection_run_id`, `document_id`, `collected_at` | UNIQUE (`tenant_id`, `kind`, `mailbox`, `message_id`, `attachment_id`) for GMAIL. Duplicates add a source row to the surviving item. |
+| `gst_pack_source` (V13) | `id`, `tenant_id`, `item_id`, `kind` (`MANUAL`/`GMAIL`), `mailbox`, `message_id`, `thread_id`, `attachment_id` (inbox0's stable part id, or `body`), `email_link`, `email_date`, `email_subject`, `email_from`, `uploaded_by`, `collection_run_id`, `document_id`, `collected_at`; V14 `direction_hint`; V15 `fetch_source` (`attachment`/`hosted_link`/`body_render`, NULL for MANUAL), `link_host` (host only, NULL unless `hosted_link`) | UNIQUE (`tenant_id`, `kind`, `mailbox`, `message_id`, `attachment_id`) for GMAIL. Duplicates add a source row to the surviving item. On a vendor-PDF upgrade `document_id`, `fetch_source`, `link_host` are updated in place. |
 | `llm_call` (V13 adds) | `provider`, `request_id` (from `X-Router0-Provider` / `X-Router0-Request-Id`) | nullable; old rows keep null. |
 | `tenant` (V14 adds) | `zer0_slug` (unique, nullable) | tenant 1 is claimed by `ACCOUNT0_ZER0_DEFAULT_TENANT` (default `smalltech`). |
 | `app_user` (V14) | `id`, `tenant_id`, `zer0_sub`, `email`, `name`, `role`, `last_login_at` | UNIQUE (`tenant_id`, `zer0_sub`); role refreshed every sign-in. |
 | `web_session` (V14) | `id_hash` (SHA-256 of the cookie), `tenant_id`, `user_id`, `role`, `delegation_enc` (AES-GCM, `TokenCrypto`), `delegation_expires_at`, `created_at`, `last_seen_at`, `expires_at` | 8 h idle, 12 h absolute (= delegation lifetime). |
-| `gst_collection_run` (V14) | `id`, `tenant_id`, `period`, `trigger` (`UI`/`MCP`), `started_by_sub`, `status` (`RUNNING`/`DONE`/`FAILED`/`INTERRUPTED`), `mailboxes_total`, `mailboxes_searched`, `emails_found`, `docs_fetched`, `docs_skipped_known`, `invoices_extracted`, `skipped_non_invoice`, `duplicates`, `failed`, `not_fetched_limit`, `message`, `started_at`, `finished_at` | one RUNNING per (tenant, period) (partial unique index). |
-| `ca_share_link` (V16) | `id`, `tenant_id`, `period`, `token_hash`, `label`, `created_by`, `created_at`, `expires_at`, `revoked_at` | token = 32 random bytes base64url, only its SHA-256 stored. |
-| `ca_share_access` (V16) | `id`, `link_id`, `at`, `ip`, `user_agent` (≤ 300 chars), `action` (`VIEW`/`DOWNLOAD`) | |
-| `gst_pack_hint_dismissal` (V16) | `tenant_id`, `period`, `hint_key`, `dismissed_by`, `at` | |
+| `gst_collection_run` (V14) | `id`, `tenant_id`, `period`, `trigger` (`UI`/`MCP`), `started_by_sub`, `status` (`RUNNING`/`DONE`/`FAILED`/`INTERRUPTED`), `mailboxes_total`, `mailboxes_searched`, `emails_found`, `docs_fetched`, `docs_skipped_known`, `invoices_extracted`, `skipped_non_invoice`, `duplicates`, `failed`, `not_fetched_limit`, V15 `docs_upgraded`, `message`, `started_at`, `finished_at` | one RUNNING per (tenant, period) (partial unique index). |
+| `ca_share_link` (V17) | `id`, `tenant_id`, `period`, `token_hash`, `label`, `created_by`, `created_at`, `expires_at`, `revoked_at` | token = 32 random bytes base64url, only its SHA-256 stored. |
+| `ca_share_access` (V17) | `id`, `link_id`, `at`, `ip`, `user_agent` (≤ 300 chars), `action` (`VIEW`/`DOWNLOAD`) | |
+| `gst_pack_hint_dismissal` (V17) | `tenant_id`, `period`, `hint_key`, `dismissed_by`, `at` | |
 
 Upload batches reuse `doc_batch` with `source = 'GST_PACK'` and `document.source = 'GST_PACK_UPLOAD'` /
 `'GST_PACK_GMAIL'`; the upload month is kept on the item (`period` before re-filing).
@@ -119,7 +121,7 @@ Upload batches reuse `doc_batch` with `source = 'GST_PACK'` and `document.source
 `Item` = `{id, direction, directionSource, status, party, gstin, invoiceNo, invoiceDate, docType, currency,
 foreignAmount, fxRate, inrKnown, taxablePaise, cgstPaise, sgstPaise, igstPaise, cessPaise, totalPaise, rcm,
 periodSource, excludeReason, skipReason, invoiceId, invoiceStatus, documentId, filename, collectedAt,
-sources:[{kind, mailbox, emailLink, emailDate, subject, uploadedBy, collectedAt}], flags}`.
+sources:[{kind, mailbox, emailLink, emailDate, subject, uploadedBy, collectedAt, fetchSource, linkHost}], flags}`.
 `Totals` = `{count, taxablePaise, cgstPaise, sgstPaise, igstPaise, cessPaise, totalPaise}` over INCLUDED rows with
 `inrKnown`.
 
@@ -136,6 +138,24 @@ invoice and the export does not throw (else a NOT-COMPUTED line in README with t
 Progress is **polled** (`GET /api/gst-pack/collections/{runId}` every 1.5 s), not SSE: counters live in the
 `gst_collection_run` row (one source of truth for UI, Slack and restarts), and polling passes unchanged through the
 Next.js rewrite proxy and Cloud Run without buffering issues.
+
+**Upgrade of body renderings (vendor PDF).** inbox0's `get_invoice_document` says where a document came from
+(`source` = `attachment` | `hosted_link` | `body_render`, `link_host`); account0 stores it on the GMAIL source
+(`fetch_source`, `link_host`). The "already collected" check skips a known part **unless** it is a `body` part whose
+`fetch_source` is `body_render` (or NULL: pre-V15 rows) and whose document is still its row's document, the row is not
+PROCESSING and its invoice is not CONFIRMED. Such a part is re-asked with `body: true`:
+- still `body_render` (any bytes), or the same SHA-256 → `docs_skipped_known`, nothing changes (a non-body_render answer
+  with the same bytes only corrects `fetch_source`/`link_host`); bytes already elsewhere in the pack → known, unchanged.
+- `hosted_link`/`attachment` with new bytes → `DocumentService.storeUnqueued` → the row's `document_id` points at the new
+  document (PROCESSING) → one extraction (`ExtractionService.extract`, the same path as any collected document →
+  `PackIngestService.afterExtraction`) → the previous draft is rejected ("replaced by the vendor PDF") and the old
+  document marked `duplicate_of` the new one → user choices re-applied: `EXCLUDED` + reason, a `USER` direction
+  (through the normal direction flip), the draft's FX rate when the new draft is foreign and has none; `forced_include`
+  stays on the row → invoice-number check: normalised old ≠ new → item flag `UPGRADED_DOCUMENT` (warn) → source row
+  `document_id`, `fetch_source`, `link_host` updated → audit `upgrade_document` (actor `system:gst-pack`) →
+  `docs_upgraded` + 1. If the new extraction FAILS, the row is restored to its previous document/state (note in the run
+  message). If its dedupe key matches another row, the normal merge applies (the row becomes a source of that row).
+Item `sources[]` gains `fetchSource` and `linkHost`; Run JSON gains `docsUpgraded`.
 
 ### Zer0 integration (P14)
 - **Sign-in** (contract v1 part B, the tools0 pattern): `GET /auth/zer0/login` → Zer0 authorize (`scope=openid email
@@ -185,10 +205,10 @@ Next.js rewrite proxy and Cloud Run without buffering issues.
 `ACCOUNT0_ANTHROPIC_*` are no longer read from P12 (a startup warning names them if still set).
 
 ### Postgres move (P15)
-- Flyway gets **one Postgres migration set**: `db/migration/V1..V14` are translated to Postgres in place
+- Flyway gets **one Postgres migration set**: `db/migration/V1..V15` are translated to Postgres in place
   (`INTEGER PRIMARY KEY AUTOINCREMENT` → `BIGINT GENERATED BY DEFAULT AS IDENTITY`, `strftime(...)` defaults →
   `to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')` so stored text timestamps keep their format,
-  0/1 INTEGER flags stay INTEGER, TEXT stays TEXT) and `V15__postgres_baseline_check.sql` asserts nothing (marker).
+  0/1 INTEGER flags stay INTEGER, TEXT stays TEXT) and `V16__postgres_baseline_check.sql` asserts nothing (marker).
   Rewriting applied migrations is safe only because no Postgres database exists yet and the SQLite file is retired.
 - SQL in Java that is SQLite-only (`INSERT OR IGNORE/REPLACE`, `strftime`, `last_insert_rowid()`, `CAST(x AS TEXT)`
   comparisons, `||` on non-text) is swept with a grep list in the P15 slice and rewritten portably (`ON CONFLICT`,

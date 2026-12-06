@@ -166,9 +166,25 @@ def main():
             raw = base64.b64decode(dc["data_base64"])
             check(hashlib.sha256(raw).hexdigest() == dc["sha256"] and raw[:5] == b"%PDF-" and dc["rendered_from_body"] == c["body_candidate"],
                   f"{m['role']}: bytes, sha256, rendered_from_body")
+            check(dc.get("source") == ("body_render" if c["body_candidate"] else "attachment") and dc.get("link_host") is None,
+                  f"{m['role']}: source {dc.get('source')}, no link_host")
             if m.get("sha256"):
                 check(dc["sha256"] == m["sha256"], f"{m['role']}: sha256 equals the fixture file")
         check(stats()["document_fetches"] - n0 == len(want), f"document_fetches += {len(want)}", stats())
+
+        # vendor PDF behind the receipt's link (hosted_link), switched on per email, then off again
+        hr = EXP["hostedReceipt"]
+        def hosted(on):
+            req = urllib.request.Request(base + "/_fake/hosted", data=json.dumps({"mailbox": hr["mailbox"], "message_id": hr["message_id"], "on": on}).encode(),
+                                         headers={"content-type": "application/json"}, method="POST")
+            return json.loads(urllib.request.urlopen(req, timeout=5).read())
+        hosted(True)
+        d = tool("get_invoice_document", {"mailbox": hr["mailbox"], "message_id": hr["message_id"], "body": True}, ident=good)["structuredContent"]
+        check(d["source"] == "hosted_link" and d["link_host"] == hr["link_host"] and d["sha256"] == hr["sha256"] and d["rendered_from_body"] is False,
+              "hosted receipt: source hosted_link, link_host, vendor PDF sha256", {k: d.get(k) for k in ("source", "link_host", "sha256")})
+        hosted(False)
+        d = tool("get_invoice_document", {"mailbox": hr["mailbox"], "message_id": hr["message_id"], "body": True}, ident=good)["structuredContent"]
+        check(d["source"] == "body_render", "hosted switched off: body_render again", d.get("source"))
 
         # refusals
         news = next(m for m in EXP["messages"] if m["role"] == "newsletter")

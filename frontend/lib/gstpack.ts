@@ -14,6 +14,10 @@ export type PackSource = {
   subject: string | null;
   uploadedBy: string | null;
   collectedAt: string | null;
+  /** Gmail only: where inbox0 got the document (null for manual uploads and older rows). */
+  fetchSource?: "attachment" | "hosted_link" | "body_render" | null;
+  /** Host of the vendor link when fetchSource is hosted_link, e.g. pay.stripe.com. */
+  linkHost?: string | null;
 };
 
 export type PackFlag = { field: string | null; code: string; severity?: string | null; message: string | null };
@@ -174,9 +178,17 @@ export function docTypeLabel(t: string | null | undefined): string {
   return DOC_TYPES[t.toUpperCase()] ?? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase().replace(/_/g, " ");
 }
 
-/** One-line source text: "Manual upload · you" or "Gmail · admin@acme.in". */
+/**
+ * One-line source text: "Manual upload · you", "Gmail · admin@acme.in", "Gmail · admin@acme.in · vendor PDF
+ * (pay.stripe.com)" (inbox0 followed the email's link) or "Gmail · admin@acme.in · email body" (a PDF rendering of the email).
+ */
 export function sourceLabel(s: PackSource): string {
-  if (s.kind === "GMAIL") return `Gmail · ${s.mailbox || "mailbox"}`;
+  if (s.kind === "GMAIL") {
+    const base = `Gmail · ${s.mailbox || "mailbox"}`;
+    if (s.fetchSource === "hosted_link") return `${base} · vendor PDF${s.linkHost ? ` (${s.linkHost})` : ""}`;
+    if (s.fetchSource === "body_render") return `${base} · email body`;
+    return base;
+  }
   const who = s.uploadedBy && !["local", "you", "anonymous"].includes(s.uploadedBy.toLowerCase()) ? s.uploadedBy : "you";
   return `Manual upload · ${who}`;
 }

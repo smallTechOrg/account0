@@ -14,6 +14,9 @@
 //   FAKE_INBOX0_PAGE_SIZE        candidates per find_invoices page (default 100)
 //   FAKE_INBOX0_PUBLIC_URL       dashboard url in results (default http://127.0.0.1:<port>)
 // GET /_fake/stats -> {document_fetches, find_calls, refusals, tool_calls}; POST /_fake/reset zeroes them.
+// POST /_fake/hosted {mailbox, message_id, on} -> from now on body:true for that email returns the vendor's own PDF
+// (<mailbox>/hosted/<id>.pdf) as source "hosted_link", link_host "pay.stripe.com" (inbox0 following the email's link to
+// an allowlisted invoice host); until then it is the rendering (source "body_render"). Attachments: source "attachment".
 //
 // Candidate rule (deterministic stand-in for inbox0's tiers): a message is a candidate when it has a qualifying
 // attachment (PDF/image <= 15 MB) AND an invoice keyword in an attachment filename, the subject, the sender or the
@@ -49,6 +52,8 @@ const ROLE_ORDER = { viewer: 1, editor: 2, admin: 3 };
 
 const stats = { document_fetches: 0, find_calls: 0, refusals: 0, tool_calls: 0 };
 const finds = new Map(); // find_id -> {person, at, candidates:[...]}
+const hosted = new Set(); // "<mailbox>/<message_id>" whose body:true answers with the vendor PDF (POST /_fake/hosted)
+const HOSTED_HOST = "pay.stripe.com";
 
 const log = (o) => console.log(JSON.stringify({ at: new Date().toISOString(), ...o }));
 
@@ -330,11 +335,15 @@ function getInvoiceDocument(claims, args) {
   if (!known) throw new Refusal("That email part is not an invoice candidate of a recent find_invoices for you");
   const m = loadMessage(mailbox, id);
   if (!m) throw new Refusal("Message not found");
-  let data, filename, mime;
-  if (body) {
+  let data, filename, mime, source = "attachment", linkHost = null;
+  const hostedPath = path.join(DIR, mailbox, "hosted", `${id}.pdf`);
+  if (body && hosted.has(`${mailbox}/${id}`) && fs.existsSync(hostedPath)) {
+    data = fs.readFileSync(hostedPath); filename = `Invoice-${id}.pdf`; mime = "application/pdf";
+    source = "hosted_link"; linkHost = HOSTED_HOST;
+  } else if (body) {
     const p = path.join(DIR, mailbox, "body-renderings", `${id}.pdf`);
     if (!fs.existsSync(p)) throw new Refusal("inbox0 could not render this email to PDF");
-    data = fs.readFileSync(p); filename = `email-${id}.pdf`; mime = "application/pdf";
+    data = fs.readFileSync(p); filename = `email-${id}.pdf`; mime = "application/pdf"; source = "body_render";
   } else {
     const a = (m.attachments || []).find((x) => String(x.part_id) === part);
     if (!a) throw new Refusal("Attachment not found");
@@ -343,7 +352,7 @@ function getInvoiceDocument(claims, args) {
   stats.document_fetches++;
   return result({
     filename, mime, size: data.length, sha256: crypto.createHash("sha256").update(data).digest("hex"),
-    data_base64: data.toString("base64"), rendered_from_body: body,
+    data_base64: data.toString("base64"), rendered_from_body: source === "body_render", source, link_host: linkHost,
   });
 }
 
@@ -420,6 +429,15 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/_fake/reset" && req.method === "POST") {
       Object.keys(stats).forEach((k) => { stats[k] = 0; });
       return send(res, 200, { ok: true });
+    }
+    if (url.pathname === "/_fake/hosted" && req.method === "POST") {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      let b = {};
+      try { b = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"); } catch { return send(res, 400, { error: "json" }); }
+      const key = `${b.mailbox}/${b.message_id}`;
+      if (b.on === false) hosted.delete(key); else hosted.add(key);
+      return send(res, 200, { ok: true, hosted: [...hosted] });
     }
     if (url.pathname === "/health") return send(res, 200, { status: "ok", fake: true });
     if (url.pathname !== "/mcp") return send(res, 404, { error: "not found" });

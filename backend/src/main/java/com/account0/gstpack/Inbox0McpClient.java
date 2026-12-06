@@ -65,6 +65,23 @@ public class Inbox0McpClient {
         return callTool("get_invoice_document", a);
     }
 
+    /**
+     * Where inbox0 got a get_invoice_document result from: {@code attachment} | {@code hosted_link} | {@code body_render}.
+     * An older inbox0 without {@code source} is read from {@code rendered_from_body}.
+     */
+    public static String fetchSource(JsonNode doc) {
+        String s = doc == null ? null : doc.path("source").asText("");
+        if ("attachment".equals(s) || "hosted_link".equals(s) || "body_render".equals(s)) return s;
+        return doc != null && doc.path("rendered_from_body").asBoolean(false) ? "body_render" : "attachment";
+    }
+
+    /** {@code link_host} of a hosted_link result (host only), else null. */
+    public static String linkHost(JsonNode doc) {
+        if (!"hosted_link".equals(fetchSource(doc))) return null;
+        String h = doc.path("link_host").asText("").trim().toLowerCase(java.util.Locale.ROOT);
+        return h.isEmpty() || !h.matches("[a-z0-9.-]{1,253}") ? null : h;
+    }
+
     /** tools/call → structuredContent (or the JSON text of content[0]); isError → {@link ToolError}. */
     public JsonNode callTool(String name, ObjectNode arguments) {
         initialize();

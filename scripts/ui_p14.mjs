@@ -75,12 +75,23 @@ try {
     pass(`"${extra}"`);
   }
 
+  if ((RUN.docsUpgraded || 0) > 0) {
+    const up = page.locator("[data-testid=collect-upgraded]");
+    assert.equal((await up.innerText()).trim(), `Upgraded to vendor PDF: ${RUN.docsUpgraded}`);
+    pass(`"Upgraded to vendor PDF: ${RUN.docsUpgraded}"`);
+  }
+
   // Gmail sources: mailbox shown, link opens the email
   const body = await page.locator("body").innerText();
   for (const mb of ["tools@acme.test", "admin@acme.test"]) {
     assert.ok(body.includes(mb), `page mentions ${mb}`);
   }
   pass("rows show both mailboxes");
+  if ((RUN.docsUpgraded || 0) > 0) {
+    const label = `Gmail · ${EXP.hostedReceipt.mailbox} · vendor PDF (${EXP.hostedReceipt.link_host})`;
+    assert.ok(body.includes(label), `page shows "${label}"`);
+    pass(`upgraded receipt row shows "${label}"`);
+  }
   const links = await page.locator("a[href^='https://mail.google.com/']").evaluateAll((as) => as.map((a) => a.getAttribute("href")));
   // every single-source In/Out row (fixtures 1, 4, 6 and the HTML receipt) links its email; fixture 2 (two sources:
   // tools@ and the resend in admin@) links at least one of them

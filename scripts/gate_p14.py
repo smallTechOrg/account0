@@ -25,7 +25,7 @@ FX["R"] = dict(EXP["htmlReceipt"], file=None)
 PERIOD = EXP["period"]
 MONEY = ("taxablePaise", "cgstPaise", "sgstPaise", "igstPaise", "cessPaise", "totalPaise")
 COUNTERS = ("mailboxesTotal", "mailboxesSearched", "emailsFound", "docsFetched", "docsSkippedKnown", "invoicesExtracted",
-            "skippedNonInvoice", "duplicates", "failed", "notFetchedLimit")
+            "skippedNonInvoice", "duplicates", "failed", "notFetchedLimit", "docsUpgraded")
 LINK_REASON = "not allowed to call inbox0"
 SECRETS = {}
 for line in open(os.path.join(P14, "secrets.env")):
@@ -374,23 +374,51 @@ def main():
     run2 = wait_run(sc["runId"], "run 2") if sc.get("status") == "RUNNING" else a0("GET", f"/api/gst-pack/collections/{sc['runId']}")[1]
     eq(run2.get("status"), "DONE", "run 2 status")
     eq(counters_of(run2), {k: EXP["countersRerun"][k] for k in COUNTERS}, "run 2 counters (everything already collected)")
-    eq(fake_stats()["document_fetches"] - st2["document_fetches"], 0, "run 2 fetched 0 documents from inbox0")
+    bodies = sum(1 for m in EXP["messages"] if m["candidate"] and m["body_candidate"])
+    eq(fake_stats()["document_fetches"] - st2["document_fetches"], bodies,
+       f"run 2 fetched only the {bodies} email-body rendering(s) again (re-asked for a vendor PDF; still a rendering)")
     calls2, _ = usage()
     eq(calls2, calls1, "run 2 made 0 LLM calls (usage count unchanged)")
     v2 = view()
     eq((len(v2.get("in") or []), len(v2.get("out") or []), len(v2.get("skipped") or [])), (len(v.get("in")), len(v.get("out")), len(v.get("skipped"))),
        "run 2 added no rows")
 
-    # ---- UI path: collect via the signed-in session (delegation from the ID token at sign-in)
+    # ---- inbox0 now offers the HTML receipt's vendor PDF (hosted_link, pay.stripe.com)
+    hr = EXP["hostedReceipt"]
+    s, _, b = raw("POST", INBOX0 + "/_fake/hosted", {"mailbox": hr["mailbox"], "message_id": hr["message_id"], "on": True})
+    check(s == 200, "fake inbox0 serves the receipt's vendor PDF from now on (POST /_fake/hosted)", 200, s)
+    before_r = find(v2.get("in") or [], "R")
+
+    # ---- UI path: collect via the signed-in session (delegation from the ID token at sign-in) → upgrades the receipt
     st3 = fake_stats()
     s, j = a0("POST", f"/api/gst-pack/{PERIOD}/collect")
     check(s == 200 and isinstance(j.get("runId"), int), "POST /api/gst-pack/2026-11/collect (session) -> runId", 200, {"status": s, "body": j})
     run3 = wait_run(j["runId"], "run 3 (UI)")
     eq((run3.get("status"), run3.get("trigger")), ("DONE", "UI"), "UI-triggered run status + trigger")
-    eq(counters_of(run3), {k: EXP["countersRerun"][k] for k in COUNTERS}, "UI run counters")
+    eq(counters_of(run3), {k: EXP["countersUpgrade"][k] for k in COUNTERS}, "UI run counters (receipt upgraded to the vendor PDF)")
+    print(f"  run 3 message: {run3.get('message')}", flush=True)
     st3b = fake_stats()
-    check(st3b["find_calls"] > st3["find_calls"] and st3b["document_fetches"] == st3["document_fetches"],
-          "UI run searched inbox0 with the session delegation and fetched nothing new", None, {"before": st3, "after": st3b})
+    check(st3b["find_calls"] > st3["find_calls"] and st3b["document_fetches"] - st3["document_fetches"] == bodies,
+          "UI run searched inbox0 with the session delegation and only re-asked the email body", None, {"before": st3, "after": st3b})
+    calls3, _ = usage()
+    eq(calls3 - calls2, 1, "the upgrade made exactly 1 LLM call (the vendor PDF's extraction)")
+    v3 = view()
+    rr3 = find(v3.get("in") or [], "R")
+    f = FX["R"]
+    check(rr3 is not None, "the receipt row is still in In after the upgrade", f["invoiceNo"], brief(v3.get("in") or []))
+    eq(rr3.get("id"), before_r.get("id"), "same pack row id (upgraded in place)")
+    eq((rr3.get("status"), rr3.get("direction"), rr3.get("invoiceDate")), ("INCLUDED", f["direction"], f["invoiceDate"]), "receipt row status/direction/date after the upgrade")
+    eq({k: (rr3.get(k) or 0) if k == "cessPaise" else rr3.get(k) for k in MONEY}, {k: f[k] for k in MONEY}, "receipt row paise read from the vendor PDF")
+    check(norm_no(rr3.get("invoiceNo")) == norm_no(f["invoiceNo"]) and "UPGRADED_DOCUMENT" not in json.dumps(rr3.get("flags")),
+          f"vendor PDF invoice number {rr3.get('invoiceNo')} = the email body's (no UPGRADED_DOCUMENT flag)", f["invoiceNo"], rr3.get("invoiceNo"))
+    srcs = rr3.get("sources") or []
+    eq([(x.get("kind"), x.get("mailbox"), x.get("fetchSource"), x.get("linkHost")) for x in srcs], [("GMAIL", hr["mailbox"], "hosted_link", hr["link_host"])],
+       "receipt source = Gmail · vendor PDF (pay.stripe.com)")
+    check(rr3.get("documentId") != before_r.get("documentId"), f"receipt row document {before_r.get('documentId')} -> {rr3.get('documentId')}")
+    s, _, pdf = raw("GET", A0 + f"/api/gst-pack/items/{rr3['id']}/document", headers={"cookie": cookie_header()})
+    eq((s, hashlib.sha256(pdf).hexdigest()), (200, hr["sha256"]), "receipt row's document is the vendor PDF (sha256)")
+    tot3 = lambda t: {k: t.get(k) for k in ("count",) + MONEY}
+    eq(tot3(v3["totals"]["in"]), EXP["totals"]["in"], "In totals unchanged by the upgrade")
     with open(os.path.join(P14, "ui_run.json"), "w") as f:
         json.dump(run3, f)
 
@@ -419,6 +447,20 @@ def disable_link_checks():
         check(LINK_REASON in json.dumps(j), f"UI collect with the link disabled refused ({s}) with the link reason", LINK_REASON, j)
     eq(fake_stats()["tool_calls"], st["tool_calls"], "still no inbox0 call")
     psql("UPDATE agent_link SET enabled = true, updated_at = now() WHERE tenant = 'acme' AND source_agent = 'account0' AND target_agent = 'inbox0'")
+    ok("agent link re-enabled")
+
+    # ---- after the upgrade: nothing left to re-ask → 0 documents fetched, 0 LLM calls
+    calls0, _ = usage()
+    st = fake_stats()
+    r = tool("collect_month", {"month": PERIOD, "wait_seconds": 60}, mint())
+    sc = structured(r) or {}
+    check(not r.get("isError") and sc.get("runId"), "collect_month after the upgrade started a run", None, r)
+    run = wait_run(sc["runId"], "run (after upgrade)") if sc.get("status") == "RUNNING" else a0("GET", f"/api/gst-pack/collections/{sc['runId']}")[1]
+    eq(run.get("status"), "DONE", "run after the upgrade status")
+    eq(counters_of(run), {k: EXP["countersRerun"][k] for k in COUNTERS}, "run after the upgrade counters (all known, nothing upgraded)")
+    eq(fake_stats()["document_fetches"] - st["document_fetches"], 0, "run after the upgrade fetched 0 documents (vendor PDF is not re-asked)")
+    calls1, _ = usage()
+    eq(calls1, calls0, "run after the upgrade made 0 LLM calls")
 
 
 def spend():

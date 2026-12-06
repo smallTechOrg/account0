@@ -32,7 +32,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * <li>{@code mailboxes_total}: mailbox entries reported by find_invoices; {@code mailboxes_searched}: those with searched=true.</li>
  * <li>{@code emails_found}: distinct (mailbox, message_id) candidates over all pages.</li>
  * <li>{@code docs_skipped_known}: document parts NOT fetched because a GMAIL source with the same mailbox + message +
- *     part already exists (earlier run).</li>
+ *     part already exists (earlier run) — plus re-asked body renderings that were not upgraded.</li>
+ * <li>{@code docs_upgraded}: re-asked body renderings (fetch_source body_render) whose row switched to the vendor's own
+ *     document (hosted_link / attachment, new bytes); not part of docs_fetched or the outcome counters below.</li>
  * <li>{@code not_fetched_limit}: new parts beyond ACCOUNT0_COLLECT_MAX_DOCS (a re-run continues with them).</li>
  * <li>{@code docs_fetched}: get_invoice_document calls that returned a document.</li>
  * <li>Every fetched document then lands in exactly one of: {@code invoices_extracted} (after its extraction the document
@@ -55,6 +57,7 @@ public class CollectionWorker {
     private final PackRepository repo;
     private final DocumentService docs;
     private final ExtractionService extraction;
+    private final PackIngestService ingest;
     private final TokenExchangeClient exchange;
     private final ObjectMapper om;
     private final int maxDocs, concurrency;
@@ -66,10 +69,10 @@ public class CollectionWorker {
     /** DB writes of the store step are serialised (SHA-256 check + insert must not interleave). */
     private final Object storeLock = new Object();
 
-    public CollectionWorker(CollectionRuns runs, PackRepository repo, DocumentService docs, ExtractionService extraction, TokenExchangeClient exchange,
+    public CollectionWorker(CollectionRuns runs, PackRepository repo, DocumentService docs, ExtractionService extraction, PackIngestService ingest, TokenExchangeClient exchange,
                             ObjectMapper om, @Value("${account0.collect.max-docs:150}") int maxDocs,
                             @Value("${account0.collect.concurrency:3}") int concurrency, @Value("${account0.timezone:Asia/Kolkata}") String timezone) {
-        this.runs = runs; this.repo = repo; this.docs = docs; this.extraction = extraction; this.exchange = exchange; this.om = om;
+        this.runs = runs; this.repo = repo; this.docs = docs; this.extraction = extraction; this.ingest = ingest; this.exchange = exchange; this.om = om;
         this.maxDocs = Math.max(1, maxDocs); this.concurrency = Math.max(1, Math.min(10, concurrency)); this.timezone = timezone;
     }
 
@@ -139,22 +142,32 @@ public class CollectionWorker {
                 catch (Inbox0McpClient.Unavailable e) { status = "FAILED"; reason = e.getMessage(); return; }
 
                 List<PackRepository.GmailPart> todo = new ArrayList<>();
+                List<Recheck> recheck = new ArrayList<>();
                 int known = 0;
                 for (PackRepository.GmailPart p : parts) {
-                    if (repo.gmailSourceExists(p.mailbox(), p.messageId(), p.attachmentId())) known++;
-                    else todo.add(p);
+                    Map<String, Object> src = repo.gmailSource(p.mailbox(), p.messageId(), p.attachmentId());
+                    if (src == null) todo.add(p);
+                    else if ("body".equals(p.attachmentId()) && PackRepository.upgradable(src)) recheck.add(new Recheck(p, src));
+                    else known++;
                 }
-                runs.set(id, "docs_skipped_known", known);
                 if (todo.size() > maxDocs) {
                     runs.set(id, "not_fetched_limit", todo.size() - maxDocs);
                     todo = new ArrayList<>(todo.subList(0, maxDocs));
                 }
-                if (!todo.isEmpty()) {
+                // body renderings are re-asked after the new parts, within the same document budget (C17 upgrade)
+                int budget = Math.max(0, maxDocs - todo.size());
+                if (recheck.size() > budget) {
+                    known += recheck.size() - budget;
+                    recheck = new ArrayList<>(recheck.subList(0, budget));
+                }
+                runs.set(id, "docs_skipped_known", known);
+                if (!todo.isEmpty() || !recheck.isEmpty()) {
                     batchId = docs.newBatch("GST_PACK");
                     ExecutorService pool = Executors.newFixedThreadPool(concurrency, r -> { Thread t = new Thread(r, "collect-doc-" + id); t.setDaemon(true); return t; });
                     try {
                         List<Future<?>> fs = new ArrayList<>();
                         for (PackRepository.GmailPart p : todo) fs.add(pool.submit(() -> Tenant.runAs(tenantId, () -> part(inbox0, p))));
+                        for (Recheck rc : recheck) fs.add(pool.submit(() -> Tenant.runAs(tenantId, () -> recheck(inbox0, rc))));
                         for (Future<?> f : fs) {
                             try { f.get(); } catch (ExecutionException e) { log.warn("gstpack.collect run={} part error={}", id, String.valueOf(e.getCause())); }
                         }
@@ -209,30 +222,91 @@ public class CollectionWorker {
             return parts;
         }
 
+        /** get_invoice_document; null when the run must stop (abort set) — tool errors are thrown to the caller. */
+        JsonNode fetch(Inbox0McpClient inbox0, PackRepository.GmailPart p) {
+            try {
+                return inbox0.getInvoiceDocument(p.mailbox(), p.messageId(), "body".equals(p.attachmentId()) ? null : p.attachmentId());
+            } catch (Zer0Exception.ExchangeRefused e) {
+                abort.compareAndSet(null, e.grantProblem() ? EXPIRED : e.reason());
+            } catch (DelegationExpired e) {
+                abort.compareAndSet(null, EXPIRED);
+            } catch (Zer0Exception e) {
+                abort.compareAndSet(null, e.reason());
+            }
+            return null;
+        }
+
+        /**
+         * Re-asks a body rendering (architecture.md › Upgrade of body renderings): a vendor document with new bytes replaces
+         * the row's document (one extraction, user choices kept) and counts docs_upgraded; anything else counts as known.
+         */
+        void recheck(Inbox0McpClient inbox0, Recheck rc) {
+            if (abort.get() != null) return;
+            PackRepository.GmailPart p = rc.part();
+            long sourceId = ((Number) rc.source().get("id")).longValue();
+            JsonNode doc;
+            try { doc = fetch(inbox0, p); }
+            catch (Inbox0McpClient.ToolError | Inbox0McpClient.Unavailable e) {
+                runs.increment(id, "docs_skipped_known", 1);
+                note(p.mailbox() + ": could not re-check an email-body receipt (" + e.getMessage() + ")");
+                return;
+            }
+            if (doc == null) return;
+            String fs = Inbox0McpClient.fetchSource(doc), host = Inbox0McpClient.linkHost(doc);
+            if ("body_render".equals(fs)) { runs.increment(id, "docs_skipped_known", 1); return; }
+            byte[] bytes = decode(doc);
+            String sha = DocumentService.sha256(bytes), declaredSha = text(doc, "sha256");
+            String filename = Optional.ofNullable(text(doc, "filename")).orElse("invoice-" + p.messageId() + ".pdf");
+            String mime = DocumentService.mimeFor(filename, text(doc, "mime"));
+            if (bytes.length == 0 || (declaredSha != null && !declaredSha.equalsIgnoreCase(sha)) || !PackIngestService.TYPES.contains(mime)
+                    || bytes.length > PackIngestService.MAX_BYTES) {
+                runs.increment(id, "docs_skipped_known", 1);
+                note(filename + ": vendor PDF not usable (damaged, unsupported type or too large); kept the email-body version");
+                return;
+            }
+            long newDoc;
+            PackIngestService.UpgradeSnapshot snap;
+            synchronized (storeLock) {
+                Map<String, Object> src = repo.gmailSource(p.mailbox(), p.messageId(), p.attachmentId());
+                long curDoc = src == null || src.get("document_id") == null ? -1 : ((Number) src.get("document_id")).longValue();
+                if (src != null && sha.equalsIgnoreCase(String.valueOf(src.get("document_sha")))) {
+                    // same bytes: only correct where they came from, so it is not re-asked again
+                    repo.updateSourceFetch(sourceId, fs, host, curDoc);
+                    runs.increment(id, "docs_skipped_known", 1);
+                    return;
+                }
+                if (!PackRepository.upgradable(src) || repo.itemIdBySha(sha) != null) { runs.increment(id, "docs_skipped_known", 1); return; }
+                newDoc = docs.storeUnqueued(bytes, filename, mime, "GST_PACK_GMAIL", batchId, null);
+                snap = ingest.beginUpgrade(((Number) src.get("item_id")).longValue(), newDoc);
+            }
+            try { extraction.extract(newDoc); }
+            catch (Exception e) { log.warn("gstpack.collect run={} doc={} upgrade extraction error={}", id, newDoc, e.getMessage()); extraction.markFailed(newDoc, e.getMessage()); }
+            PackIngestService.UpgradeResult r;
+            synchronized (storeLock) { r = ingest.finishUpgrade(snap, newDoc, sourceId, fs, host); }
+            if (r.upgraded()) {
+                runs.increment(id, "docs_upgraded", 1);
+                for (String n : r.notes()) note(filename + ": " + n);
+                log.info("gstpack.collect run={} item={} upgrade doc {} -> {} source={} host={}", id, snap.itemId(), snap.oldDocumentId(), newDoc, fs, host);
+            } else {
+                runs.increment(id, "docs_skipped_known", 1);
+                note(filename + ": " + r.reason());
+            }
+        }
+
         /** Fetch → store → extract one part; counts exactly one outcome. */
         void part(Inbox0McpClient inbox0, PackRepository.GmailPart p) {
             if (abort.get() != null) return;
             JsonNode doc;
-            try {
-                doc = inbox0.getInvoiceDocument(p.mailbox(), p.messageId(), "body".equals(p.attachmentId()) ? null : p.attachmentId());
-            } catch (Zer0Exception.ExchangeRefused e) {
-                abort.compareAndSet(null, e.grantProblem() ? EXPIRED : e.reason());
-                return;
-            } catch (DelegationExpired e) {
-                abort.compareAndSet(null, EXPIRED);
-                return;
-            } catch (Zer0Exception e) {
-                abort.compareAndSet(null, e.reason());
-                return;
-            } catch (Inbox0McpClient.ToolError | Inbox0McpClient.Unavailable e) {
+            try { doc = fetch(inbox0, p); }
+            catch (Inbox0McpClient.ToolError | Inbox0McpClient.Unavailable e) {
                 runs.increment(id, "failed", 1);
                 note(p.mailbox() + ": " + e.getMessage());
                 return;
             }
+            if (doc == null) return;
             runs.increment(id, "docs_fetched", 1);
-            byte[] bytes;
-            try { bytes = Base64.getDecoder().decode(doc.path("data_base64").asText("")); }
-            catch (IllegalArgumentException e) { bytes = new byte[0]; }
+            String fetchSource = Inbox0McpClient.fetchSource(doc), linkHost = Inbox0McpClient.linkHost(doc);
+            byte[] bytes = decode(doc);
             String sha = DocumentService.sha256(bytes);
             String declaredSha = text(doc, "sha256");
             String filename = Optional.ofNullable(text(doc, "filename")).orElse(Optional.ofNullable(p.filename()).orElse("email-" + p.messageId() + ".pdf"));
@@ -252,13 +326,13 @@ public class CollectionWorker {
                 if (existing != null) {
                     Map<String, Object> it = repo.item(existing);
                     long dup = docs.storeUnqueued(bytes, filename, mime, "GST_PACK_GMAIL", batchId, ((Number) it.get("document_id")).longValue());
-                    repo.insertGmailSource(existing, p, dup, id);
+                    repo.insertGmailSource(existing, p, dup, id, fetchSource, linkHost);
                     runs.increment(id, "duplicates", 1);
                     return;
                 }
                 docId = docs.storeUnqueued(bytes, filename, mime, "GST_PACK_GMAIL", batchId, null);
                 long itemId = repo.insertItem(period, docId);
-                repo.insertGmailSource(itemId, p, docId, id);
+                repo.insertGmailSource(itemId, p, docId, id, fetchSource, linkHost);
             }
             try { extraction.extract(docId); }
             catch (Exception e) { log.warn("gstpack.collect run={} doc={} extraction error={}", id, docId, e.getMessage()); extraction.markFailed(docId, e.getMessage()); }
@@ -298,6 +372,7 @@ public class CollectionWorker {
             if (needsDirection.get() > 0) b.append(", ").append(needsDirection.get()).append(" need direction");
             b.append("), ").append(n(r, "skipped_non_invoice")).append(" skipped, ").append(plural(n(r, "duplicates"), "duplicate"));
             if (n(r, "failed") > 0) b.append(", ").append(n(r, "failed")).append(" failed");
+            if (n(r, "docs_upgraded") > 0) b.append("; ").append(n(r, "docs_upgraded")).append(" upgraded to vendor PDF");
             if (n(r, "docs_skipped_known") > 0) b.append("; ").append(n(r, "docs_skipped_known")).append(" already collected");
             if (n(r, "not_fetched_limit") > 0) b.append("; ").append(n(r, "not_fetched_limit")).append(" not fetched (limit ").append(maxDocs).append(") — run again to continue");
             synchronized (notes) { for (String x : new LinkedHashSet<>(notes)) b.append("; ").append(x); }
@@ -316,6 +391,13 @@ public class CollectionWorker {
     static String plural(long n, String word) {
         String w = n == 1 ? word : (word.endsWith("x") ? word + "es" : word + "s");
         return n + " " + w;
+    }
+
+    record Recheck(PackRepository.GmailPart part, Map<String, Object> source) {}
+
+    static byte[] decode(JsonNode doc) {
+        try { return Base64.getDecoder().decode(doc.path("data_base64").asText("")); }
+        catch (IllegalArgumentException e) { return new byte[0]; }
     }
 
     static long n(Map<String, Object> r, String col) { return r != null && r.get(col) instanceof Number x ? x.longValue() : 0; }

@@ -120,6 +120,9 @@ class CollectionTest extends Zer0ModeTestBase {
         JsonNode receipt = find(v.path("in"), "invoiceNo", "CLD-1101");
         assertThat(receipt.path("periodSource").asText()).isEqualTo("EMAIL_DATE");
         assertThat(receipt.path("filename").asText()).isEqualTo("receipt-m4.pdf");
+        assertThat(receipt.path("sources").path(0).path("fetchSource").asText()).isEqualTo("body_render");
+        assertThat(receipt.path("sources").path(0).path("linkHost").isNull()).isTrue();
+        assertThat(sale.path("sources").path(0).path("fetchSource").asText()).isEqualTo("attachment");
         assertThat(v.path("skipped").size()).isEqualTo(1);
         assertThat(v.path("stubs").path("collect").asBoolean(true)).isFalse();
         JsonNode latest = v.path("latestCollection");
@@ -141,7 +144,8 @@ class CollectionTest extends Zer0ModeTestBase {
         assertThat(ms.path("latestCollection").path("status").asText()).isEqualTo("DONE");
         assertThat(ms.path("latestCollection").path("counters").path("invoicesExtracted").asInt()).isEqualTo(3);
 
-        // re-run from the UI: everything is already collected → 0 fetched, 0 LLM calls
+        // re-run from the UI: everything is already collected → 0 fetched, 0 LLM calls; the HTML receipt (still a body
+        // rendering in inbox0) is only re-asked and counts as already collected
         long llm1 = llmCalls();
         int fetch1 = INBOX0.documentFetches.get();
         String editor = signIn("u_gate", "acme", "editor");
@@ -154,10 +158,11 @@ class CollectionTest extends Zer0ModeTestBase {
         assertThat(run.path("docsSkippedKnown").asInt()).isEqualTo(6);
         assertThat(run.path("emailsFound").asInt()).isEqualTo(6);
         assertThat(run.path("message").asText()).isEqualTo("Found 6 emails in 2 mailboxes; 0 invoices (0 In, 0 Out), 0 skipped, 0 duplicates; 6 already collected");
-        assertThat(INBOX0.documentFetches.get()).isEqualTo(fetch1);
+        assertThat(run.path("docsUpgraded").asInt()).isZero();
+        assertThat(INBOX0.documentFetches.get()).isEqualTo(fetch1 + 1);
         assertThat(llmCalls()).isEqualTo(llm1);
         for (String k : List.of("id", "period", "trigger", "status", "mailboxesTotal", "mailboxesSearched", "emailsFound", "docsFetched", "docsSkippedKnown",
-                "invoicesExtracted", "skippedNonInvoice", "duplicates", "failed", "notFetchedLimit", "message", "startedAt", "finishedAt"))
+                "invoicesExtracted", "skippedNonInvoice", "duplicates", "failed", "notFetchedLimit", "docsUpgraded", "message", "startedAt", "finishedAt"))
             assertThat(run.has(k)).as(k).isTrue();
     }
 
@@ -254,6 +259,140 @@ class CollectionTest extends Zer0ModeTestBase {
         awaitRun(run, editor);
         String other = signIn("u_tenant2", "tenant-two", "admin");
         assertThat(call("GET", "/api/gst-pack/collections/" + run, other, null).statusCode()).isEqualTo(404);
+    }
+
+    JsonNode collectUi(String period, String cookie) throws Exception {
+        HttpResponse<String> start = call("POST", "/api/gst-pack/" + period + "/collect", cookie, null);
+        assertThat(start.statusCode()).as(start.body()).isEqualTo(200);
+        JsonNode run = awaitRun(json(start).path("runId").asLong(), cookie);
+        assertThat(run.path("status").asText()).as(run.toString()).isEqualTo("DONE");
+        return run;
+    }
+
+    JsonNode row(String period, String cookie, long itemId) throws Exception {
+        JsonNode v = json(call("GET", "/api/gst-pack/" + period, cookie, null));
+        for (String list : List.of("in", "out", "needsDirection", "skipped", "processing", "failed"))
+            for (JsonNode n : v.path(list)) if (n.path("id").asLong() == itemId) return n;
+        throw new AssertionError("item " + itemId + " not in " + v);
+    }
+
+    static final String FIGMA = "Figma, Inc.";
+    static String figmaJson(String no, String date) {
+        return inv().sup(FIGMA, null).supCountry("USA").rec(OUR, null).cur("USD").no(no).date(date)
+                .role("RECIPIENT", 0.9).amounts("45.00", null, null, null, "45.00").json();
+    }
+
+    /**
+     * C17 upgrade: a Figma receipt first collected as a body rendering; the user excludes it, picks Out by hand and sets
+     * an FX rate. inbox0 later offers the vendor PDF (hosted_link, pay.stripe.com): the next run upgrades the row with one
+     * extraction and keeps every choice; the run after that fetches nothing.
+     */
+    @Test void bodyRenderingUpgradesToVendorPdfKeepingUserChoices() throws Exception {
+        byte[] body = canned(pdf("figma-body"), figmaJson("FIG-2507-001", "2025-07-02"));
+        byte[] vendor = canned(pdf("figma-stripe"), figmaJson("FIG-2507-001", "2025-07-02"));
+        INBOX0.emails.put("2025-07", List.of(email(T, "fg1", "2025-07-02T09:00:00+05:30", "received", "Your Figma receipt", List.of(), body)));
+        String editor = signIn("u_gate", "acme", "editor");
+
+        long llm0 = llmCalls();
+        JsonNode r1 = collectUi("2025-07", editor);
+        assertThat(r1.path("invoicesExtracted").asInt()).isEqualTo(1);
+        assertThat(llmCalls() - llm0).isEqualTo(1);
+        long itemId = jdbc.queryForObject("SELECT item_id FROM gst_pack_source WHERE message_id='fg1'", Long.class);
+        long oldInvoice = jdbc.queryForObject("SELECT invoice_id FROM gst_pack_item WHERE id=?", Long.class, itemId);
+        assertThat(row("2025-07", editor, itemId).path("sources").path(0).path("fetchSource").asText()).isEqualTo("body_render");
+
+        // user choices on the row
+        assertThat(call("PATCH", "/api/gst-pack/items/" + itemId + "/fx", editor, "{\"fxRate\":\"85.10\"}").statusCode()).isEqualTo(200);
+        assertThat(call("POST", "/api/gst-pack/items/" + itemId + "/direction", editor, "{\"direction\":\"OUT\"}").statusCode()).isEqualTo(200);
+        assertThat(call("POST", "/api/gst-pack/items/" + itemId + "/exclude", editor, "{\"reason\":\"team seat, billed to client\"}").statusCode()).isEqualTo(200);
+
+        // inbox0 still renders the body: re-asked, counted as known, no LLM call
+        int f2 = INBOX0.documentFetches.get();
+        long llm2 = llmCalls();
+        JsonNode r2 = collectUi("2025-07", editor);
+        assertThat(r2.path("docsUpgraded").asInt()).isZero();
+        assertThat(r2.path("docsSkippedKnown").asInt()).isEqualTo(1);
+        assertThat(r2.path("docsFetched").asInt()).isZero();
+        assertThat(INBOX0.documentFetches.get() - f2).isEqualTo(1);
+        assertThat(llmCalls()).isEqualTo(llm2);
+
+        // the vendor PDF is now available behind the email's link
+        INBOX0.hosted.put(T + "/fg1", new FakeInbox0.Hosted("Invoice-FIG-2507-001.pdf", vendor, "pay.stripe.com"));
+        long llm3 = llmCalls();
+        JsonNode r3 = collectUi("2025-07", editor);
+        assertThat(r3.path("docsUpgraded").asInt()).isEqualTo(1);
+        assertThat(r3.path("docsFetched").asInt()).isZero();
+        assertThat(r3.path("docsSkippedKnown").asInt()).isZero();
+        assertThat(r3.path("message").asText()).contains("1 upgraded to vendor PDF");
+        assertThat(llmCalls() - llm3).isEqualTo(1);
+        JsonNode it = row("2025-07", editor, itemId);
+        assertThat(it.path("filename").asText()).isEqualTo("Invoice-FIG-2507-001.pdf");
+        assertThat(it.path("status").asText()).isEqualTo("EXCLUDED");
+        assertThat(it.path("excludeReason").asText()).isEqualTo("team seat, billed to client");
+        assertThat(it.path("direction").asText()).isEqualTo("OUT");
+        assertThat(it.path("directionSource").asText()).isEqualTo("USER");
+        assertThat(it.path("fxRate").asText()).isEqualTo("85.10");
+        assertThat(it.path("invoiceNo").asText()).isEqualTo("FIG-2507-001");
+        assertThat(it.path("flags").toString()).doesNotContain("UPGRADED_DOCUMENT");
+        assertThat(it.path("sources").size()).isEqualTo(1);
+        assertThat(it.path("sources").path(0).path("fetchSource").asText()).isEqualTo("hosted_link");
+        assertThat(it.path("sources").path(0).path("linkHost").asText()).isEqualTo("pay.stripe.com");
+        long newDoc = it.path("documentId").asLong();
+        assertThat(jdbc.queryForObject("SELECT document_id FROM gst_pack_source WHERE message_id='fg1'", Long.class)).isEqualTo(newDoc);
+        assertThat(jdbc.queryForObject("SELECT status FROM invoice WHERE id=?", String.class, oldInvoice)).isEqualTo("REJECTED");
+        assertThat(it.path("invoiceId").asLong()).isNotEqualTo(oldInvoice);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE entity='gst_pack_item' AND entity_id=? AND action='upgrade_document'",
+                Integer.class, String.valueOf(itemId))).isEqualTo(1);
+
+        // nothing left to upgrade: no fetch, no LLM call
+        int f4 = INBOX0.documentFetches.get();
+        long llm4 = llmCalls();
+        JsonNode r4 = collectUi("2025-07", editor);
+        assertThat(r4.path("docsUpgraded").asInt()).isZero();
+        assertThat(r4.path("docsSkippedKnown").asInt()).isEqualTo(1);
+        assertThat(INBOX0.documentFetches.get()).isEqualTo(f4);
+        assertThat(llmCalls()).isEqualTo(llm4);
+    }
+
+    /** A vendor PDF with another invoice number keeps the row's choices and flags UPGRADED_DOCUMENT. */
+    @Test void upgradeWithDifferentInvoiceNumberIsFlagged() throws Exception {
+        byte[] body = canned(pdf("figma-body-2"), figmaJson("FIG-2506-77", "2025-06-02"));
+        byte[] vendor = canned(pdf("figma-stripe-2"), figmaJson("FIG-2506-78", "2025-06-02"));
+        INBOX0.emails.put("2025-06", List.of(email(T, "fg2", "2025-06-02T09:00:00+05:30", "received", "Your Figma receipt", List.of(), body)));
+        String editor = signIn("u_gate", "acme", "editor");
+        collectUi("2025-06", editor);
+        long itemId = jdbc.queryForObject("SELECT item_id FROM gst_pack_source WHERE message_id='fg2'", Long.class);
+        assertThat(call("POST", "/api/gst-pack/items/" + itemId + "/exclude", editor, "{\"reason\":\"personal\"}").statusCode()).isEqualTo(200);
+        INBOX0.hosted.put(T + "/fg2", new FakeInbox0.Hosted("Invoice-FIG-2506-78.pdf", vendor, "pay.stripe.com"));
+        JsonNode r = collectUi("2025-06", editor);
+        assertThat(r.path("docsUpgraded").asInt()).isEqualTo(1);
+        JsonNode it = row("2025-06", editor, itemId);
+        assertThat(it.path("status").asText()).isEqualTo("EXCLUDED");
+        assertThat(it.path("invoiceNo").asText()).isEqualTo("FIG-2506-78");
+        assertThat(it.path("flags").toString()).contains("UPGRADED_DOCUMENT").contains("FIG-2506-77");
+    }
+
+    /** The vendor PDF cannot be extracted: the row is restored to the email-body version, and it is tried again next time. */
+    @Test void failedUpgradeExtractionKeepsBodyVersion() throws Exception {
+        byte[] body = canned(pdf("figma-body-3"), figmaJson("FIG-2502-5", "2025-02-02"));
+        byte[] unreadable = pdf("figma-stripe-unreadable");   // no canned reply → the fake LLM answers non-JSON
+        INBOX0.emails.put("2025-02", List.of(email(T, "fg3", "2025-02-02T09:00:00+05:30", "received", "Your Figma receipt", List.of(), body)));
+        String editor = signIn("u_gate", "acme", "editor");
+        collectUi("2025-02", editor);
+        long itemId = jdbc.queryForObject("SELECT item_id FROM gst_pack_source WHERE message_id='fg3'", Long.class);
+        JsonNode before = row("2025-02", editor, itemId);
+        INBOX0.hosted.put(T + "/fg3", new FakeInbox0.Hosted("Invoice-FIG-2502-5.pdf", unreadable, "pay.stripe.com"));
+        long llm = llmCalls();
+        JsonNode r = collectUi("2025-02", editor);
+        assertThat(llmCalls() - llm).isEqualTo(1);
+        assertThat(r.path("docsUpgraded").asInt()).isZero();
+        assertThat(r.path("docsSkippedKnown").asInt()).isEqualTo(1);
+        assertThat(r.path("message").asText()).contains("kept the email-body version");
+        JsonNode after = row("2025-02", editor, itemId);
+        for (String k : List.of("status", "documentId", "invoiceId", "invoiceNo", "filename", "direction"))
+            assertThat(after.path(k)).as(k).isEqualTo(before.path(k));
+        assertThat(after.path("sources").path(0).path("fetchSource").asText()).isEqualTo("body_render");
+        assertThat(jdbc.queryForObject("SELECT status FROM invoice WHERE id=?", String.class, after.path("invoiceId").asLong())).isEqualTo("DRAFT");
     }
 
     static JsonNode findAny(JsonNode list, String field, String... values) {

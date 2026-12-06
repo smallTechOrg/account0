@@ -32,6 +32,11 @@ public class FakeInbox0 {
     public record Email(String mailbox, String messageId, String date, String from, String subject, String directionHint,
                         List<Attachment> attachments, byte[] bodyPdf) {}
 
+    /** The vendor's own PDF behind an email's link (inbox0 source hosted_link), served for body:true once set. */
+    public record Hosted(String filename, byte[] bytes, String host) {}
+    /** mailbox + "/" + message_id → vendor PDF; while absent, body:true returns the body rendering (body_render). */
+    public final Map<String, Hosted> hosted = new ConcurrentHashMap<>();
+
     /** period → emails; period → mailbox → error (e.g. needs_reconnect). */
     public final Map<String, List<Email>> emails = new ConcurrentHashMap<>();
     public final Map<String, Map<String, String>> mailboxErrors = new ConcurrentHashMap<>();
@@ -135,18 +140,26 @@ public class FakeInbox0 {
         for (List<Email> list : emails.values())
             for (Email e : list) {
                 if (!e.mailbox().equals(mb) || !e.messageId().equals(msg)) continue;
-                if (a.path("body").asBoolean(false) && e.bodyPdf() != null) { documentFetches.incrementAndGet(); return ok(doc("receipt-" + msg + ".pdf", "application/pdf", e.bodyPdf(), true)); }
+                if (a.path("body").asBoolean(false) && e.bodyPdf() != null) {
+                    documentFetches.incrementAndGet();
+                    Hosted h = hosted.get(mb + "/" + msg);
+                    if (h != null) return ok(doc(h.filename(), "application/pdf", h.bytes(), "hosted_link", h.host()));
+                    return ok(doc("receipt-" + msg + ".pdf", "application/pdf", e.bodyPdf(), "body_render", null));
+                }
                 for (Attachment at : e.attachments())
-                    if (at.id().equals(a.path("attachment_id").asText())) { documentFetches.incrementAndGet(); return ok(doc(at.filename(), at.mime(), at.bytes(), false)); }
+                    if (at.id().equals(a.path("attachment_id").asText())) { documentFetches.incrementAndGet(); return ok(doc(at.filename(), at.mime(), at.bytes(), "attachment", null)); }
             }
         return error("That email part is not an invoice candidate");
     }
 
-    private static Map<String, Object> doc(String filename, String mime, byte[] bytes, boolean body) {
+    private static Map<String, Object> doc(String filename, String mime, byte[] bytes, String source, String linkHost) {
         try {
             String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-            return Map.of("filename", filename, "mime", mime, "size", bytes.length, "sha256", sha,
-                    "data_base64", Base64.getEncoder().encodeToString(bytes), "rendered_from_body", body);
+            Map<String, Object> d = new LinkedHashMap<>();
+            d.put("filename", filename); d.put("mime", mime); d.put("size", bytes.length); d.put("sha256", sha);
+            d.put("data_base64", Base64.getEncoder().encodeToString(bytes)); d.put("rendered_from_body", "body_render".equals(source));
+            d.put("source", source); d.put("link_host", linkHost);
+            return d;
         } catch (Exception e) { throw new RuntimeException(e); }
     }
 

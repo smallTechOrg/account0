@@ -31,6 +31,7 @@ public class CollectionRuns {
         COUNTERS.put("docs_skipped_known", "docsSkippedKnown"); COUNTERS.put("invoices_extracted", "invoicesExtracted");
         COUNTERS.put("skipped_non_invoice", "skippedNonInvoice"); COUNTERS.put("duplicates", "duplicates");
         COUNTERS.put("failed", "failed"); COUNTERS.put("not_fetched_limit", "notFetchedLimit");
+        COUNTERS.put("docs_upgraded", "docsUpgraded");
     }
 
     private final JdbcTemplate jdbc;

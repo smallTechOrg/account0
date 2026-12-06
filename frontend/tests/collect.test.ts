@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  COLLECT_POLL_MS, collectUrl, counterParts, counterLine, extraCounterLine, runUiState, isRunning, isTerminal,
+  COLLECT_POLL_MS, collectUrl, counterParts, counterLine, extraCounterLine, upgradedLine, runUiState, isRunning, isTerminal,
   shouldKeepPolling, shouldReloadView, collectBlockedReason, adoptLatest, parseRun,
 } from "../lib/collect.ts";
 import type { CollectionRun } from "../lib/collect.ts";
@@ -40,6 +40,9 @@ test("extra counters only when non-zero", () => {
   assert.equal(extraCounterLine(run()), "");
   assert.equal(extraCounterLine(run({ docsSkippedKnown: 3, notFetchedLimit: 12 })), "Already collected 3 · Not fetched (limit) 12");
   assert.equal(extraCounterLine(run({ notFetchedLimit: 1 })), "Not fetched (limit) 1");
+  assert.equal(upgradedLine(run()), "");
+  assert.equal(upgradedLine(run({ docsUpgraded: 0 })), "");
+  assert.equal(upgradedLine(run({ docsUpgraded: 2 })), "Upgraded to vendor PDF: 2");
 });
 
 test("run status maps to UI state", () => {

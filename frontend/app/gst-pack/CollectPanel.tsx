@@ -4,7 +4,7 @@ import { api } from "@/lib/api";
 import { useMe } from "@/lib/useMe";
 import {
   COLLECT_POLL_MS, adoptLatest, collectBlockedReason, collectUrl, counterParts, extraCounterLine, isRunning,
-  parseRun, runUiState, shouldKeepPolling, shouldReloadView,
+  parseRun, runUiState, shouldKeepPolling, shouldReloadView, upgradedLine,
 } from "@/lib/collect";
 import type { CollectionRun } from "@/lib/collect";
 
@@ -80,6 +80,7 @@ export function CollectPanel({ period, latest, reload }: { period: string; lates
   const ui = runUiState(run);
   const disabled = !!blocked || starting || ui.running;
   const extra = run ? extraCounterLine(run) : "";
+  const upgraded = run ? upgradedLine(run) : "";
 
   return (
     <div className="collect" data-testid="collect-panel">
@@ -106,6 +107,7 @@ export function CollectPanel({ period, latest, reload }: { period: string; lates
             ))}
           </div>
           {extra && <div className="muted pack-small" data-testid="collect-extra">{extra}</div>}
+          {upgraded && <div className="pack-small" data-testid="collect-upgraded" data-value={run.docsUpgraded}>{upgraded}</div>}
           {run.message && (
             <div className={run.status === "FAILED" || run.status === "INTERRUPTED" ? "err" : ""} data-testid="collect-message">{run.message}</div>
           )}
@@ -123,7 +125,7 @@ export function CollectPanel({ period, latest, reload }: { period: string; lates
 function emptyRun(period: string): CollectionRun {
   return {
     id: 0, period, trigger: "UI", status: "RUNNING", mailboxesTotal: 0, mailboxesSearched: 0, emailsFound: 0, docsFetched: 0,
-    docsSkippedKnown: 0, invoicesExtracted: 0, skippedNonInvoice: 0, duplicates: 0, failed: 0, notFetchedLimit: 0,
+    docsSkippedKnown: 0, invoicesExtracted: 0, skippedNonInvoice: 0, duplicates: 0, failed: 0, notFetchedLimit: 0, docsUpgraded: 0,
     message: null, startedAt: null, finishedAt: null,
   };
 }
