@@ -175,10 +175,19 @@ public class DocumentService {
         return jdbc.queryForList("SELECT id FROM document WHERE tenant_id=? AND status IN ('QUEUED','EXTRACTING') ORDER BY id", Long.class, Tenant.current());
     }
 
+    /** Documents still waiting for extraction in ANY tenant (startup resume): [tenantId, documentId]. */
+    public List<long[]> pendingAllTenants() {
+        return jdbc.query("SELECT tenant_id, id FROM document WHERE status IN ('QUEUED','EXTRACTING') ORDER BY id",
+                (rs, i) -> new long[]{rs.getLong(1), rs.getLong(2)});
+    }
+
     public static String sha256(byte[] b) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(b)); }
         catch (Exception e) { throw new IllegalStateException(e); }
     }
 
-    public record DocumentQueued(long documentId) {}
+    /** Extraction request; carries the tenant of the thread that queued it so the worker runs inside Tenant.runAs. */
+    public record DocumentQueued(long documentId, long tenantId) {
+        public DocumentQueued(long documentId) { this(documentId, Tenant.current()); }
+    }
 }

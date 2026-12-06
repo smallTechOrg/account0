@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { inr } from "@/lib/format";
-import { docTypeLabel, isValidFxRate, itemBadges, needsFx, packUrl, periodBasisLabel, sourceLabel, sourcesSummary } from "@/lib/gstpack";
+import { docTypeLabel, gmailSourceTitle, isValidFxRate, itemBadges, needsFx, packUrl, periodBasisLabel, safeHttpUrl, sourceLabel, sourceTimeLabel, sourcesSummary } from "@/lib/gstpack";
 import type { PackItem, PackSource, Stub } from "@/lib/gstpack";
 
 export type RowActions = {
@@ -29,13 +29,19 @@ export function StubButton({ testid, stub }: { testid: string; stub: Stub }) {
 
 function Sources({ sources }: { sources: PackSource[] }) {
   const list = sources ?? [];
-  const one = (s: PackSource, i: number) => (
-    <div key={i}>
-      {sourceLabel(s)}
-      {s.kind === "GMAIL" && s.emailLink && <> · <a href={s.emailLink} target="_blank" rel="noreferrer">email</a></>}
-      {s.collectedAt && <div className="muted pack-small">{s.collectedAt.slice(0, 16).replace("T", " ")}</div>}
+  const one = (s: PackSource, i: number) => {
+    const link = s.kind === "GMAIL" ? safeHttpUrl(s.emailLink) : null;
+    const title = s.kind === "GMAIL" ? gmailSourceTitle(s) || undefined : undefined;
+    const when = sourceTimeLabel(s);
+    return (
+    <div key={i} data-testid={s.kind === "GMAIL" ? "source-gmail" : "source-manual"}>
+      {link
+        ? <a href={link} target="_blank" rel="noopener noreferrer" data-testid="source-gmail-link" title={title ? `${title} — opens the email` : "Opens the email"}>{sourceLabel(s)}</a>
+        : <span title={title}>{sourceLabel(s)}</span>}
+      {when && <div className="muted pack-small" data-testid="source-time">{when}</div>}
     </div>
-  );
+    );
+  };
   if (list.length <= 1) return list.length ? one(list[0], 0) : <span className="muted">—</span>;
   return (
     <details>

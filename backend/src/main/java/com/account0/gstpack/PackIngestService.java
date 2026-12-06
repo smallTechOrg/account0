@@ -156,6 +156,7 @@ public class PackIngestService {
         Map<String, Object> co = company.get();
         String gstin = str(co.get("gstin")), legal = str(co.get("legal_name")), trade = str(co.get("trade_name"));
         Decision dec = decideDirection(json, gstin, legal, trade);
+        if (dec.direction() == null) dec = mailboxDirection(repo.mailboxDirectionHint(itemId), dec);
         ExtractionMapper.Result m = ExtractionMapper.map(json, gstin, legal, invoiceDirection(dec.direction()));
         List<Flag> flags = new ArrayList<>(m.flags());
         flags.addAll(dec.flags());
@@ -234,6 +235,19 @@ public class PackIngestService {
             return new Decision(ai, "AI", flags);
         }
         return new Decision(null, null, flags);
+    }
+
+    /**
+     * agent.md › Direction decision, step 4 (Gmail sources only, after GSTIN / name / AI): an email sent from one of the
+     * person's mailboxes → OUT, received → IN (source MAILBOX, warn flag). Otherwise the decision is unchanged.
+     */
+    static Decision mailboxDirection(String hint, Decision dec) {
+        if (hint == null) return dec;
+        String d = switch (hint.toLowerCase(Locale.ROOT)) { case "sent" -> "OUT"; case "received" -> "IN"; default -> null; };
+        if (d == null) return dec;
+        List<Flag> flags = new ArrayList<>(dec.flags());
+        flags.add(Flag.warn("direction", "DIRECTION_MAILBOX", "Direction taken from the mailbox (the email was " + hint.toLowerCase(Locale.ROOT) + ") — check."));
+        return new Decision(d, "MAILBOX", flags);
     }
 
     static final List<String> COUNTERPARTY_FIELDS = List.of("counterparty_name", "counterparty_gstin", "counterparty_country");

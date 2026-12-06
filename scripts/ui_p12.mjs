@@ -101,7 +101,18 @@ try {
   assert.ok(body.includes(squash(skipped.skipReason)), `skip reason visible: "${skipped.skipReason}"`);
   pass(`"Skipped (not invoices)" shows the proforma reason`);
 
-  for (const [id, phase] of [["stub-collect", "P14"], ["stub-share", "P16"], ["stub-hints", "P16"]]) {
+  // Collect month is real since P14: the panel is shown; in local mode the button is disabled with a reason
+  await page.locator("[data-testid=collect-panel]").first().waitFor({ state: "visible" });
+  const collectBtn = page.locator("[data-testid=collect-button]").first();
+  if (await collectBtn.isDisabled()) {
+    const reason = page.locator("[data-testid=collect-disabled-reason]").first();
+    await reason.waitFor({ state: "visible" });
+    pass(`collect panel visible, button disabled with reason "${squash(await reason.innerText())}"`);
+  } else {
+    pass("collect panel visible, Collect month enabled");
+  }
+
+  for (const [id, phase] of [["stub-share", "P16"], ["stub-hints", "P16"]]) {
     const el = page.locator(`[data-testid=${id}]`).first();
     await el.waitFor({ state: "visible" });
     const t = squash(await el.innerText());

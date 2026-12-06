@@ -1,6 +1,7 @@
 import "./globals.css";
 import type { ReactNode } from "react";
 import { ToastHost } from "@/lib/ToastHost";
+import { AccountMenu } from "@/lib/AccountMenu";
 
 export const metadata = { title: "Account0", description: "Local-first back-office & compliance co-pilot" };
 
@@ -21,6 +22,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <div className="shell">
           <nav className="side">
             <div className="brand">Account0</div>
+            <AccountMenu />
             {NAV.map(([g, items]) => (
               <div key={g}>
                 <div className="grp">{g}</div>

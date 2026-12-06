@@ -15,8 +15,11 @@ public class PackViewService {
     private final PackRepository repo;
     private final CompanyService company;
     private final ObjectMapper om;
+    private final CollectionRuns runs;
 
-    public PackViewService(PackRepository repo, CompanyService company, ObjectMapper om) { this.repo = repo; this.company = company; this.om = om; }
+    public PackViewService(PackRepository repo, CompanyService company, ObjectMapper om, CollectionRuns runs) {
+        this.repo = repo; this.company = company; this.om = om; this.runs = runs;
+    }
 
     static final List<String> MONEY = List.of("taxablePaise", "cgstPaise", "sgstPaise", "igstPaise", "cessPaise", "totalPaise");
 
@@ -76,10 +79,10 @@ public class PackViewService {
         view.put("totals", map("in", tIn, "out", tOut));
         view.put("gstSummary", map("paidPaise", paid, "collectedPaise", collected, "differencePaise", collected - paid,
                 "rcm", map("count", rcmCount, "inrValuePaise", rcmValue), "missingInr", map("count", missing), "needsDirection", map("count", needsCount)));
-        view.put("latestCollection", null);
+        view.put("latestCollection", runs.latest(period));
         view.put("hints", List.of());
         view.put("stubs", map(
-                "collect", map("stub", true, "label", "Collect month from Gmail", "comingIn", "P14"),
+                "collect", false,   // P14: Collect month is built (CollectionService)
                 "share", map("stub", true, "label", "Share with CA", "comingIn", "P16"),
                 "hints", map("stub", true, "label", "Gap hints", "comingIn", "P16")));
         return view;

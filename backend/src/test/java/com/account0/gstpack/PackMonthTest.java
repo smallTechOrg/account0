@@ -155,7 +155,10 @@ class PackMonthTest {
         assertThat((Map<String, Object>) gs.get("missingInr")).containsEntry("count", 1);
         assertThat((Map<String, Object>) gs.get("needsDirection")).containsEntry("count", 1);
         assertThat(v.get("latestCollection")).isNull();
-        assertThat(String.valueOf(v.get("stubs"))).contains("Collect month from Gmail").contains("P14").contains("Share with CA").contains("Gap hints");
+        // P14: Collect month is real now (stubs.collect = false); Share with CA and Gap hints stay labelled stubs (P16)
+        Map<String, Object> stubs = (Map<String, Object>) v.get("stubs");
+        assertThat(stubs.get("collect")).isEqualTo(false);
+        assertThat(String.valueOf(stubs)).contains("Share with CA").contains("Gap hints").contains("P16");
 
         // months list
         List<Map<String, Object>> months = rest.getForObject("/api/gst-pack/months", List.class);

@@ -60,3 +60,25 @@ tr.pack-excluded td.pack-actions { opacity:1; }
 .pack-month { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 10px; text-decoration:none; color:var(--fg); }
 .pack-month:hover { border-color:var(--accent); }
 .pack-hints { margin-top:16px; }
+
+/* Zer0 sign-in + Collect month (P14) */
+.acct { margin:0 12px 6px; padding:8px 10px; background:#2a323c; border-radius:6px; font-size:12px; }
+.acct-name { font-weight:600; color:#fff; word-break:break-all; }
+.acct-small { color:#a9b4c0; word-break:break-all; }
+nav.side a.acct-signin { padding:0; color:#fff; text-decoration:underline; }
+nav.side a.acct-signin:hover { background:none; }
+.acct-signout { margin-top:6px; padding:3px 9px; font-size:12px; background:#3b4652; }
+.login-card { max-width:520px; }
+.login-error { margin-bottom:10px; }
+.collect { margin-top:10px; border-top:1px solid var(--line); padding-top:10px; }
+.collect-bar { align-items:center; gap:10px; }
+.collect-reason { font-size:12px; }
+.collect-progress { margin-top:8px; padding:8px 12px; border-left:4px solid var(--accent); background:#eef3f8; border-radius:4px; }
+.collect-progress.ok { border-left-color:var(--ok); background:#eef7ee; }
+.collect-progress.warn { border-left-color:var(--warn); background:#fff8eb; }
+.collect-progress.bad { border-left-color:var(--bad); background:#fbeeed; }
+.collect-status { display:flex; align-items:center; gap:8px; margin-bottom:2px; }
+.collect-counters { font-variant-numeric:tabular-nums; }
+.collect-error { margin-top:6px; }
+.collect-spinner { width:12px; height:12px; border:2px solid #b9c7d6; border-top-color:var(--accent); border-radius:50%; animation:collect-spin .9s linear infinite; }
+@keyframes collect-spin { to { transform:rotate(360deg); } }

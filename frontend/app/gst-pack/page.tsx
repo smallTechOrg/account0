@@ -11,6 +11,7 @@ import {
 } from "@/lib/gstpack";
 import type { MonthCount, PackItem, PackView, UploadResult } from "@/lib/gstpack";
 import { ComingBadge, ItemTable, MiscTable, StubButton } from "./components";
+import { CollectPanel } from "./CollectPanel";
 import type { RowActions } from "./components";
 
 export default function GstPackPage() {
@@ -91,7 +92,6 @@ function GstPack() {
     },
   };
 
-  const collect = stubInfo(view, "collect");
   const share = stubInfo(view, "share");
   const hints = stubInfo(view, "hints");
   const others = otherMonths(months, period);
@@ -123,10 +123,10 @@ function GstPack() {
             <input ref={fileRef} data-testid="upload-input" type="file" multiple accept={UPLOAD_ACCEPT} disabled={uploading} onChange={(e) => upload(e.target.files)} hidden />
           </label>
           <a className="btn secondary" data-testid="download-zip" href={packUrl.zip(period)}>Download ZIP</a>
-          <StubButton testid="stub-collect" stub={collect} />
           <StubButton testid="stub-share" stub={share} />
         </div>
         <div className="muted pack-small">PDF, PNG, JPG or WEBP, many at once. Each invoice is filed under its invoice date’s month; duplicates are merged into one row.</div>
+        <CollectPanel period={period} latest={view && view.period === period ? view.latestCollection ?? null : null} reload={load} />
       </div>
 
       {error && (

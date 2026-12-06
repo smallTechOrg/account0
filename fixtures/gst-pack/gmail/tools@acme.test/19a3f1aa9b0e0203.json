@@ -1,0 +1,15 @@
+{
+  "thread_id" : "19a3f1aa9b0e0203",
+  "labels" : [ "INBOX" ],
+  "date" : "2026-11-02T06:05:00+05:30",
+  "from" : "Querybird <receipts@querybird.example>",
+  "to" : "tools@acme.test",
+  "subject" : "Your Querybird receipt and invoice QB-INV-0019342",
+  "snippet" : "Thanks for your payment of $249.00. Your invoice is attached.",
+  "attachments" : [ {
+    "part_id" : "1.2",
+    "filename" : "Invoice-QB-INV-0019342.pdf",
+    "mime" : "application/pdf",
+    "file" : "attachments/04-in-querybird-saas-usd.pdf"
+  } ]
+}

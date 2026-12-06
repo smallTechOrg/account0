@@ -237,6 +237,29 @@ Admin consent once for the Workspace domain; inbox0 reads an allowlist of mailbo
   that does not exist yet is refused with "account0 is not set up for <tenant> yet".
 - Assumed (C20): the CA view hides email links and mailbox addresses (shows "Gmail" / "Manual"), since the CA cannot
   open them and they reveal internal addresses.
+- Assumed (P14, collection counters): `docsFetched` = get_invoice_document calls that returned a document; each fetched
+  document then counts once as `invoicesExtracted` (it became the document of an INCLUDED row — In, Out or
+  needs-direction), `skippedNonInvoice` (SKIPPED row), `duplicates` (same SHA-256 as a document already in the pack, no
+  extraction; or its extraction gave the dedupe key of an existing row, merged as a source) or `failed` (unsupported
+  type, checksum mismatch, extraction FAILED); `failed` also counts parts whose fetch inbox0 refused. `emailsFound` =
+  distinct (mailbox, message) candidates; `docsSkippedKnown` = parts already collected (same mailbox + message + part).
+- Assumed (P14): collected documents are extracted by the collection's own workers (≤ `ACCOUNT0_COLLECT_CONCURRENCY`
+  router0 calls in flight), not queued behind the single upload `ExtractionWorker`, so the run's counters are final when
+  it ends. A RUNNING run found at startup is marked INTERRUPTED (a re-run continues; nothing is fetched twice).
+- Assumed (P14): a refusal at the first inbox0 identity exchange (agent link off, no inbox0 role, scope) ends the run
+  FAILED with Zer0's `error_description` as the message; a refusal later in the run (delegation expired/revoked, link
+  switched off mid-run) ends it INTERRUPTED and keeps what was collected. `collect_month` returns `isError` (with the
+  same structuredContent) only for FAILED runs.
+- Assumed (P14): `month_summary` `in.count` / `out.count` = INCLUDED rows of the In / Out lists (rows missing an INR
+  value included); `in.totals` / `out.totals` / `gstSummary` are exactly the month view's. A bare month name ("November")
+  means its latest occurrence that is not in the future (Asia/Kolkata).
+- Assumed (P14): direction rule 4 (Gmail `direction_hint`) adds the warn flag `DIRECTION_MAILBOX`; the hint is stored on
+  the GMAIL source (`gst_pack_source.direction_hint`, V14). In Zer0 mode `PUT /api/company` and `PUT /api/settings/*`
+  need admin; any other non-GET `/api/**` needs editor. The sign-in state/nonce/PKCE verifier live in memory for 10 min
+  (a backend restart mid-sign-in asks the person to sign in again). Month view `stubs.collect` is the boolean `false`.
+- Assumed (P14, Zer0 typ): Zer0 ID tokens carry no `typ` (Zer0 tells them apart by `nonce`), so the sign-in ID-token
+  check accepts `typ` absent or `zer0-identity` (any other value refused); `X-Zer0-Identity` on `/mcp` still requires
+  `typ` = `zer0-identity`.
 
 ## Assumptions (P9–P11, continued)
 - Assumed (P9): bank receipts/payments, TDS and payroll are posted by `ledger/PostingService` (deterministic, idempotent, audited when content changes). Only MATCHED bank lines post (unmatched/ignored lines have an unknown other side). Vendor payment: Dr Payable / Cr Bank. TDS deducted: Dr Payable (vendor) / Cr "TDS payable: <section>"; challan: Dr TDS payable / Cr "Bank / cash (challan payments)" (challans are not tied to imported bank lines). Customer receipt net of TDS: Dr Bank (received) + Dr "TDS receivable (deducted by customers)" / Cr Receivable (received + TDS); the user states the withheld TDS on the match (auto-match cannot know it, so an un-annotated short receipt is treated as a part-payment). Payroll (per employee-month, dated month-end): Dr "Expense: Salaries" gross / Cr "TDS payable: 192 Salary" / Cr "Salary payable" net; salary payment from the bank is not posted (mark such lines ignored); old-regime employees post with TDS 0 and a narration flag.

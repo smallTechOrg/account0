@@ -1,4 +1,5 @@
 // GST month pack (C16): types, URL builders and pure helpers. No React/JSX here — imported by node:test.
+import type { CollectionRun } from "./collect.ts";
 
 export type Direction = "IN" | "OUT";
 export type DirectionSource = "GSTIN" | "NAME" | "AI" | "MAILBOX" | "USER";
@@ -81,7 +82,7 @@ export type PackView = {
     missingInr: { count: number };
     needsDirection: { count: number };
   };
-  latestCollection: unknown;
+  latestCollection: CollectionRun | null;
   hints: unknown[];
   stubs?: Partial<Record<"collect" | "share" | "hints", Stub>>;
 };
@@ -178,6 +179,26 @@ export function sourceLabel(s: PackSource): string {
   if (s.kind === "GMAIL") return `Gmail · ${s.mailbox || "mailbox"}`;
   const who = s.uploadedBy && !["local", "you", "anonymous"].includes(s.uploadedBy.toLowerCase()) ? s.uploadedBy : "you";
   return `Manual upload · ${who}`;
+}
+
+/** An email link is shown only when it is an absolute http(s) URL (never javascript: or relative). */
+export function safeHttpUrl(u: string | null | undefined): string | null {
+  if (!u) return null;
+  try {
+    const url = new URL(u);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+  } catch { return null; }
+}
+
+/** Tooltip for a Gmail source: subject and email date. */
+export function gmailSourceTitle(s: PackSource): string {
+  return [s.subject, s.emailDate ? `email ${s.emailDate.slice(0, 16).replace("T", " ")}` : null].filter(Boolean).join(" · ");
+}
+
+/** Time shown under a source: the email date for Gmail sources, the collected/upload time for manual uploads. */
+export function sourceTimeLabel(s: PackSource): string | null {
+  const t = s.kind === "GMAIL" ? s.emailDate : s.collectedAt;
+  return t ? t.slice(0, 16).replace("T", " ") : null;
 }
 
 /** Summary of a row's sources: one label, or "N sources" when the same invoice arrived more than once. */

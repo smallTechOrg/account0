@@ -19,6 +19,26 @@ account0:
   inbox-dir: ${ACCOUNT0_INBOX_DIR:../data/inbox}
   inbox-poll-ms: 10000
   secret-key: ${ACCOUNT0_SECRET_KEY:}
+  timezone: ${ACCOUNT0_TIMEZONE:Asia/Kolkata}
+  # P14: the browser-facing URL (Next.js UI origin); Zer0 redirect URI = public-url + /auth/zer0/callback
+  public-url: ${ACCOUNT0_PUBLIC_URL:http://127.0.0.1:3710}
+  # P14: Zer0 sign-in + MCP identity. issuer unset = local single-tenant mode without login (tenant 1)
+  zer0:
+    issuer: ${ACCOUNT0_ZER0_ISSUER:}
+    client-id: ${ACCOUNT0_ZER0_CLIENT_ID:account0}
+    client-secret: ${ACCOUNT0_ZER0_CLIENT_SECRET:}
+    tenant: ${ACCOUNT0_ZER0_TENANT:}
+    default-tenant: ${ACCOUNT0_ZER0_DEFAULT_TENANT:smalltech}
+  # P14: POST /mcp bearer (Zer0 → account0). unset = /mcp disabled (404)
+  mcp:
+    token: ${ACCOUNT0_MCP_TOKEN:}
+  # P14: inbox0's MCP server for "Collect month". unset = Collect month disabled with a reason
+  inbox0:
+    mcp-url: ${ACCOUNT0_INBOX0_MCP_URL:}
+    mcp-token: ${ACCOUNT0_INBOX0_MCP_TOKEN:}
+  collect:
+    max-docs: ${ACCOUNT0_COLLECT_MAX_DOCS:150}
+    concurrency: ${ACCOUNT0_COLLECT_CONCURRENCY:3}
   google:
     client-id: ${ACCOUNT0_GOOGLE_CLIENT_ID:}
     client-secret: ${ACCOUNT0_GOOGLE_CLIENT_SECRET:}

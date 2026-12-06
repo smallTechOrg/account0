@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   currentPeriod, resolvePeriod, shiftPeriod, periodLabel, isPeriod, monthOptions, otherMonths, monthCountText,
   directionBasisLabel, periodBasisLabel, sourceLabel, sourcesSummary, needsFx, isValidFxRate, itemBadges,
-  uploadSummary, movedAway, shouldPoll, stubInfo, packUrl, docTypeLabel,
+  uploadSummary, movedAway, shouldPoll, stubInfo, packUrl, docTypeLabel, safeHttpUrl, gmailSourceTitle, sourceTimeLabel,
 } from "../lib/gstpack.ts";
 import type { PackItem, PackView, MonthCount } from "../lib/gstpack.ts";
 
@@ -145,4 +145,27 @@ test("packUrl builds API paths", () => {
   assert.equal(packUrl.action(9, "direction"), "/api/gst-pack/items/9/direction");
   assert.equal(packUrl.document(9), "/api/gst-pack/items/9/document");
   assert.equal(packUrl.page("2026-11"), "/gst-pack?period=2026-11");
+});
+
+test("Gmail email links: only absolute http(s) URLs are linked", () => {
+  assert.equal(safeHttpUrl("https://mail.google.com/mail/u/tools@acme.test/#all/18c2"), "https://mail.google.com/mail/u/tools@acme.test/#all/18c2");
+  assert.equal(safeHttpUrl("javascript:alert(1)"), null);
+  assert.equal(safeHttpUrl("/relative"), null);
+  assert.equal(safeHttpUrl(""), null);
+  assert.equal(safeHttpUrl(null), null);
+});
+
+test("Gmail source tooltip shows subject and email date", () => {
+  const g = { kind: "GMAIL" as const, mailbox: "tools@acme.test", emailLink: null, emailDate: "2026-11-04T09:12:00Z", subject: "Invoice INV-7", uploadedBy: null, collectedAt: null };
+  assert.equal(gmailSourceTitle(g), "Invoice INV-7 · email 2026-11-04 09:12");
+  assert.equal(gmailSourceTitle({ ...g, subject: null, emailDate: null }), "");
+});
+
+test("source time: Gmail sources show the email date, manual uploads the collected time", () => {
+  const g = { kind: "GMAIL" as const, mailbox: "tools@acme.test", emailLink: null, emailDate: "2026-11-04T09:12:00Z", subject: "Invoice INV-7", uploadedBy: null, collectedAt: "2026-12-01T10:30:00Z" };
+  assert.equal(sourceTimeLabel(g), "2026-11-04 09:12");
+  assert.equal(sourceTimeLabel({ ...g, emailDate: null }), null);
+  const m = { ...g, kind: "MANUAL" as const, mailbox: null, emailDate: null, subject: null, uploadedBy: "a@acme.test" };
+  assert.equal(sourceTimeLabel(m), "2026-12-01 10:30");
+  assert.equal(sourceTimeLabel({ ...m, collectedAt: null }), null);
 });

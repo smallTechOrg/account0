@@ -36,6 +36,37 @@ public class PackRepository {
         return kh.getKey().longValue();
     }
 
+    /** A Gmail document part (inbox0 candidate) for {@link #insertGmailSource}. attachmentId = inbox0's stable part id or "body". */
+    public record GmailPart(String mailbox, String messageId, String threadId, String attachmentId, String filename, String emailLink,
+                            String emailDate, String subject, String from, String directionHint) {}
+
+    /** True when this exact Gmail part (mailbox + message + part) was already collected: a re-run never fetches it again. */
+    public boolean gmailSourceExists(String mailbox, String messageId, String attachmentId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM gst_pack_source WHERE tenant_id=? AND kind='GMAIL' AND mailbox=? AND message_id=? AND attachment_id=?",
+                Integer.class, Tenant.current(), mailbox, messageId, attachmentId);
+        return n != null && n > 0;
+    }
+
+    public long insertGmailSource(long itemId, GmailPart p, long documentId, long runId) {
+        GeneratedKeyHolder kh = new GeneratedKeyHolder();
+        jdbc.update(c -> {
+            PreparedStatement ps = c.prepareStatement("""
+                    INSERT INTO gst_pack_source(tenant_id, item_id, kind, mailbox, message_id, thread_id, attachment_id, email_link, email_date,
+                      email_subject, email_from, collection_run_id, document_id, direction_hint, collected_at) VALUES (?,?,'GMAIL',?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    Statement.RETURN_GENERATED_KEYS);
+            ps.setLong(1, Tenant.current()); ps.setLong(2, itemId); ps.setString(3, p.mailbox()); ps.setString(4, p.messageId()); ps.setString(5, p.threadId());
+            ps.setString(6, p.attachmentId()); ps.setString(7, p.emailLink()); ps.setString(8, p.emailDate()); ps.setString(9, p.subject()); ps.setString(10, p.from());
+            ps.setLong(11, runId); ps.setLong(12, documentId); ps.setString(13, p.directionHint()); ps.setString(14, Instant.now().toString()); return ps; }, kh);
+        return kh.getKey().longValue();
+    }
+
+    /** inbox0's direction_hint of the item's first Gmail source (sent | received), or null. */
+    public String mailboxDirectionHint(long itemId) {
+        List<String> r = jdbc.queryForList("SELECT direction_hint FROM gst_pack_source WHERE tenant_id=? AND item_id=? AND kind='GMAIL' AND direction_hint IS NOT NULL ORDER BY id LIMIT 1",
+                String.class, Tenant.current(), itemId);
+        return r.isEmpty() ? null : r.get(0);
+    }
+
     public Map<String, Object> item(long id) {
         List<Map<String, Object>> r = jdbc.queryForList("SELECT * FROM gst_pack_item WHERE tenant_id=? AND id=?", Tenant.current(), id);
         if (r.isEmpty()) throw ApiException.notFound("pack item " + id);
