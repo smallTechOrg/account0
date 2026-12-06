@@ -13,3 +13,4 @@ frontend/tsconfig.tsbuildinfo
 frontend/.next-gate/
 frontend/test-results/
 backend/bin/
+.env.bak*
