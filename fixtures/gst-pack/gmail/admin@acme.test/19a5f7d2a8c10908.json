@@ -1,0 +1,15 @@
+{
+  "thread_id" : "19a5f7d2a8c10908",
+  "labels" : [ "INBOX" ],
+  "date" : "2026-11-09T11:02:00+05:30",
+  "from" : "Brightline Cloud Billing <billing@brightline-cloud.example>",
+  "to" : "admin@acme.test",
+  "subject" : "Copy of invoice BCS-INV-2611-0087 (resent)",
+  "snippet" : "As requested, here is a copy of invoice BCS-INV-2611-0087.",
+  "attachments" : [ {
+    "part_id" : "2",
+    "filename" : "BCS-INV-2611-0087.pdf",
+    "mime" : "application/pdf",
+    "file" : "attachments/02-in-brightline-cloud.pdf"
+  } ]
+}

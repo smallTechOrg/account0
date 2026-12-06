@@ -1,0 +1,11 @@
+{
+  "thread_id" : "19a7b84c2e6d1205",
+  "labels" : [ "INBOX" ],
+  "date" : "2026-11-18T09:31:00+05:30",
+  "from" : "Ledgerline Software <no-reply@ledgerline.example>",
+  "to" : "tools@acme.test",
+  "subject" : "Your Ledgerline receipt - Tax invoice LL/26-27/02318",
+  "snippet" : "Payment received. Tax invoice LL/26-27/02318 for Ledgerline Books Pro, total Rs 5,898.82.",
+  "html" : "<html><body style=\"font-family:Arial,sans-serif\"><h2>Ledgerline Software Pvt Ltd</h2><p>No. 9, 3rd Main, Indiranagar, Bengaluru, Karnataka 560038<br>GSTIN: 29AADCL4417P1Z0</p><h3>TAX INVOICE / RECEIPT</h3><table><tr><td>Invoice No.</td><td>LL/26-27/02318</td></tr><tr><td>Invoice date</td><td>18-Nov-2026</td></tr><tr><td>Place of supply</td><td>29-Karnataka</td></tr><tr><td>Billed to</td><td>Acme Analytics Pvt Ltd, GSTIN 29AAJCA4821K1ZF</td></tr></table><table border=\"1\" cellpadding=\"4\"><tr><th>Description</th><th>SAC</th><th>Amount (Rs)</th></tr><tr><td>Ledgerline Books Pro - monthly plan, Nov 2026 (10 users)</td><td>997331</td><td>4,999.00</td></tr><tr><td colspan=\"2\">Taxable value</td><td>4,999.00</td></tr><tr><td colspan=\"2\">CGST @ 9%</td><td>449.91</td></tr><tr><td colspan=\"2\">SGST @ 9%</td><td>449.91</td></tr><tr><td colspan=\"2\"><b>Total</b></td><td><b>Rs 5,898.82</b></td></tr></table><p>Payment received on 18-Nov-2026 by card ending 4242. Thank you!</p></body></html>",
+  "attachments" : [ ]
+}

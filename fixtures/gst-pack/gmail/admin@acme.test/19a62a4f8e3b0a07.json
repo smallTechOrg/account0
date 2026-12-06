@@ -1,0 +1,15 @@
+{
+  "thread_id" : "19a62a4f8e3b0a07",
+  "labels" : [ "SENT" ],
+  "date" : "2026-11-10T16:45:00+05:30",
+  "from" : "Acme Analytics Accounts <admin@acme.test>",
+  "to" : "Tarang Logistics Accounts <accounts@tarang-logistics.example>",
+  "subject" : "Invoice AA/26-27/0058 from Acme Analytics",
+  "snippet" : "Dear team, please find our tax invoice AA/26-27/0058 for October-November analytics services.",
+  "attachments" : [ {
+    "part_id" : "2",
+    "filename" : "AA-26-27-0058.pdf",
+    "mime" : "application/pdf",
+    "file" : "attachments/06-out-tarang-logistics.pdf"
+  } ]
+}

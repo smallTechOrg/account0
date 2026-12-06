@@ -1,0 +1,15 @@
+{
+  "thread_id" : "19a4c0de11a20401",
+  "labels" : [ "INBOX" ],
+  "date" : "2026-11-04T10:12:00+05:30",
+  "from" : "Kaveri Office Interiors <accounts@kaveri-interiors.example>",
+  "to" : "tools@acme.test",
+  "subject" : "Tax Invoice KOI/26-27/0412 - chairs and installation",
+  "snippet" : "Please find attached our tax invoice KOI/26-27/0412 for the chairs delivered.",
+  "attachments" : [ {
+    "part_id" : "2",
+    "filename" : "KOI-26-27-0412.pdf",
+    "mime" : "application/pdf",
+    "file" : "attachments/01-in-kaveri-office-interiors.pdf"
+  } ]
+}
