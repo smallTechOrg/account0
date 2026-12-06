@@ -12,3 +12,4 @@ frontend/tsconfig.tsbuildinfo
 .next-gate/
 frontend/.next-gate/
 frontend/test-results/
+backend/bin/
