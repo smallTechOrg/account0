@@ -26,6 +26,8 @@ spring:
       max-file-size: 25MB
       max-request-size: 200MB
 account0:
+  # Agent standard § Health: the deployed commit (short SHA), set by deploy/deploy.sh; "dev" when unset.
+  version: ${ACCOUNT0_VERSION:dev}
   data-dir: ${ACCOUNT0_DATA_DIR:../data}
   inbox-dir: ${ACCOUNT0_INBOX_DIR:../data/inbox}
   inbox-poll-ms: 10000
@@ -35,7 +37,8 @@ account0:
   clock-offset-days: ${ACCOUNT0_CLOCK_OFFSET_DAYS:0}
   # P14: the browser-facing URL (Next.js UI origin); Zer0 redirect URI = public-url + /auth/zer0/callback
   public-url: ${ACCOUNT0_PUBLIC_URL:http://127.0.0.1:3710}
-  # P14: Zer0 sign-in + MCP identity. issuer unset = local single-tenant mode without login (tenant 1)
+  # P14: Zer0 sign-in + MCP identity. issuer unset = local single-tenant mode without login (tenant 1), allowed ONLY on
+  # a developer machine (public-url plain http on localhost/127.0.0.1/[::1] and not on Cloud Run); else startup fails.
   zer0:
     issuer: ${ACCOUNT0_ZER0_ISSUER:}
     client-id: ${ACCOUNT0_ZER0_CLIENT_ID:account0}

@@ -3,7 +3,7 @@ source "$(dirname "$0")/lib.sh"
 run_unit_tests
 boot_backend
 H=$(curl -sf "$BASE/health"); echo "$H"
-assert_contains "$H" '"status":"UP"'
+assert_contains "$H" '"status":"ok"'
 assert_contains "$H" '"llmKeyConfigured":true'
 assert_contains "$H" '"llmProvider":"router0"'
 P=$(curl -sf -X POST "$BASE/api/llm/ping"); echo "$P"

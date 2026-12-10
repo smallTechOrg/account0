@@ -32,12 +32,12 @@ echo "start.sh: backend on 127.0.0.1:$ACCOUNT0_PORT"
 java --enable-native-access=ALL-UNNAMED -jar "$APP_DIR/account0.jar" &
 JAVA_PID=$!
 
-# Wait for /health UP (node's fetch: no curl needed in the runtime image).
+# Wait for /health ok (node's fetch: no curl needed in the runtime image).
 deadline=$(( $(date +%s) + BACKEND_WAIT_SECONDS ))
 until node -e '
   fetch(process.argv[1], { signal: AbortSignal.timeout(3000) })
     .then(r => r.ok ? r.json() : null)
-    .then(b => process.exit(b && b.status === "UP" ? 0 : 1))
+    .then(b => process.exit(b && (b.status === "ok" || b.status === "UP") ? 0 : 1))
     .catch(() => process.exit(1));' "http://127.0.0.1:$ACCOUNT0_PORT/health"; do
   if [ "$STOPPING" -eq 1 ]; then wait "$JAVA_PID" 2>/dev/null; exit 0; fi
   if ! kill -0 "$JAVA_PID" 2>/dev/null; then

@@ -15,21 +15,38 @@ public class SystemController {
     private final SettingsService settings;
     private final AuditService audit;
 
-    public SystemController(JdbcTemplate jdbc, LlmProperties llm, SettingsService settings, AuditService audit) {
+    private final String version;
+
+    public SystemController(JdbcTemplate jdbc, LlmProperties llm, SettingsService settings, AuditService audit,
+                            @org.springframework.beans.factory.annotation.Value("${account0.version:dev}") String version) {
         this.jdbc = jdbc; this.llm = llm; this.settings = settings; this.audit = audit;
+        this.version = version == null || version.isBlank() ? "dev" : version.trim();
     }
 
+    /**
+     * smallTech agent standard § Health: public, cheap. {@code {"status":"ok","version":"<short sha>"}} plus a few
+     * presence-only fields; 503 {@code {"status":"error"}} when the database does not answer. {@code version} =
+     * {@code ACCOUNT0_VERSION} (set by deploy/deploy.sh), "dev" when unset.
+     */
     @GetMapping("/health")
-    public Map<String, Object> health() {
+    public org.springframework.http.ResponseEntity<Map<String, Object>> health() {
         Map<String, Object> m = new LinkedHashMap<>();
-        Integer one = jdbc.queryForObject("SELECT 1", Integer.class);
-        String schema = jdbc.queryForObject("SELECT CAST(MAX(CAST(version AS INTEGER)) AS TEXT) FROM flyway_schema_history WHERE success", String.class);
-        m.put("status", one != null && one == 1 ? "UP" : "DOWN");
-        m.put("db", dbKind());
-        m.put("schemaVersion", schema);
-        m.put("llmKeyConfigured", llm.isConfigured());
-        m.put("llmProvider", "router0");
-        return m;
+        try {
+            Integer one = jdbc.queryForObject("SELECT 1", Integer.class);
+            if (one == null || one != 1) throw new IllegalStateException("SELECT 1 answered " + one);
+            String schema = jdbc.queryForObject("SELECT CAST(MAX(CAST(version AS INTEGER)) AS TEXT) FROM flyway_schema_history WHERE success", String.class);
+            m.put("status", "ok");
+            m.put("version", version);
+            m.put("db", dbKind());
+            m.put("schemaVersion", schema);
+            m.put("llmKeyConfigured", llm.isConfigured());
+            m.put("llmProvider", "router0");
+            return org.springframework.http.ResponseEntity.ok(m);
+        } catch (RuntimeException e) {
+            m.put("status", "error");
+            m.put("version", version);
+            return org.springframework.http.ResponseEntity.status(503).body(m);
+        }
     }
 
     private volatile String dbKind;

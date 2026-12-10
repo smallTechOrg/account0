@@ -215,6 +215,9 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
+        from: { type: "string" },
+        to: { type: "string" },
+        limit: { type: "integer", minimum: 1, maximum: 50 },
         month: { type: "string", pattern: "^\\d{4}-\\d{2}$" },
         days_before: { type: "integer", minimum: 0, maximum: 31 },
         days_after: { type: "integer", minimum: 0, maximum: 31 },
@@ -222,7 +225,6 @@ const TOOLS = [
         mailboxes: { type: "array", items: { type: "string" } },
         page_token: { type: "string" },
       },
-      required: ["month"],
     },
     annotations: { readOnlyHint: true },
   },
@@ -278,16 +280,28 @@ function findInvoices(claims, args) {
     if (!f || f.person !== personKey(claims)) throw new Refusal("Unknown or expired page_token");
     return page(f, Number(off) || 0);
   }
-  const month = String(args.month || "");
-  const mm = month.match(/^(\d{4})-(\d{2})$/);
-  if (!mm || +mm[2] < 1 || +mm[2] > 12) throw new Refusal("month must be YYYY-MM");
-  const before = intArg(args.days_before, 5, "days_before");
-  const after = intArg(args.days_after, 15, "days_after");
+  let month, start, endExcl;
+  if (args.from !== undefined || args.to !== undefined) {
+    // agent standard: from/to (ISO dates, to exclusive), like the real inbox0
+    const f = String(args.from || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const t = String(args.to || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!f || !t) throw new Refusal("from and to must be YYYY-MM-DD");
+    start = new Date(Date.UTC(+f[1], +f[2] - 1, +f[3]));
+    endExcl = new Date(Date.UTC(+t[1], +t[2] - 1, +t[3]));
+    if (endExcl <= start) throw new Refusal("to must be after from (to is exclusive)");
+    month = new Date((start.getTime() + endExcl.getTime()) / 2).toISOString().slice(0, 7);
+  } else {
+    month = String(args.month || "");
+    const mm = month.match(/^(\d{4})-(\d{2})$/);
+    if (!mm || +mm[2] < 1 || +mm[2] > 12) throw new Refusal("month must be YYYY-MM");
+    const before = intArg(args.days_before, 5, "days_before");
+    const after = intArg(args.days_after, 15, "days_after");
+    const y = +mm[1], m = +mm[2];
+    start = new Date(Date.UTC(y, m - 1, 1 - before));
+    endExcl = new Date(Date.UTC(y, m, 1 + after)); // month end + days_after + 1 day
+  }
   const tz = args.timezone || "Asia/Kolkata";
   try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); } catch { throw new Refusal(`Unknown timezone ${tz}`); }
-  const y = +mm[1], m = +mm[2];
-  const start = new Date(Date.UTC(y, m - 1, 1 - before));
-  const endExcl = new Date(Date.UTC(y, m, 1 + after)); // month end + days_after + 1 day
   const fromMs = zonedMidnight(start.getUTCFullYear(), start.getUTCMonth() + 1, start.getUTCDate(), tz);
   const toMs = zonedMidnight(endExcl.getUTCFullYear(), endExcl.getUTCMonth() + 1, endExcl.getUTCDate(), tz);
   const lastIncl = new Date(endExcl.getTime() - 86400_000);

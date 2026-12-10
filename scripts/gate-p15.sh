@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # P15 gate (account0): Postgres + document store + container.
 #   1. ./gradlew compileJava + ./gradlew test (unit tests on local Postgres, db account0_test)
-#   2. boot the jar on a FRESH local Postgres database (account0_gate_<rand>) -> V1..V17 applied, /health UP, db=postgres
+#   2. boot the jar on a FRESH local Postgres database (account0_gate_<rand>) -> V1..V17 applied, /health ok, db=postgres
 #   3. the P12 month-pack flow (gate_p12.py) against that Postgres-backed app with the REAL router0 key from .env
 #      (about 10 LLM calls, a few cents; the key is never printed)
 #   4. ./gradlew test --tests '*GcsStore*' (GcsStore against a fake GCS HTTP server)
@@ -26,10 +26,10 @@ versions="$(gate_psql -c "SELECT string_agg(version, ',' ORDER BY installed_rank
 [ "$versions" = "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17" ] || fail "flyway_schema_history versions: $versions"
 pass "migrations V1..V17 applied on Postgres ($GATE_DB)"
 HEALTH="$(curl -sf "$BASE/health")" || fail "/health"
-[ "$(echo "$HEALTH" | jqr 'd["status"]')" = "UP" ] || fail "/health not UP: $HEALTH"
+[ "$(echo "$HEALTH" | jqr 'd["status"]')" = "ok" ] || fail "/health not ok: $HEALTH"
 [ "$(echo "$HEALTH" | jqr 'd["db"]')" = "postgres" ] || fail "/health db is not postgres: $HEALTH"
 [ "$(echo "$HEALTH" | jqr 'd["schemaVersion"]')" = "17" ] || fail "/health schemaVersion is not 17: $HEALTH"
-pass "/health UP, db=postgres, schemaVersion=17"
+pass "/health ok, db=postgres, schemaVersion=17"
 
 echo "== 3. P12 month-pack flow on Postgres (real router0)"
 LLM_BASE="${ACCOUNT0_LLM_BASE_URL:-https://api.router0.smalltech.in/v1}"

@@ -24,7 +24,7 @@ run.sh                     start backend + frontend
 backend/
   build.gradle, gradlew    Gradle wrapper
   src/main/java/com/account0/
-    common/                Tenant, Money (paise), AuditService, SettingsService, SystemController (/health)
+    common/                Tenant, Money (paise), AuditService, SettingsService, SystemController (/health: status ok | error (503), version = ACCOUNT0_VERSION, db, schemaVersion)
     llm/                   LlmGateway (cap + usage ledger), AnthropicHttpTransport, LlmController
     company/               company profile + GSTIN validation
     documents/             upload, storage, watched folder, batches, Google source stubs
@@ -242,7 +242,7 @@ Item `sources[]` gains `fetchSource` and `linkHost`; Run JSON gains `docsUpgrade
 | `ACCOUNT0_LLM_MAX_PDF_PAGES` | `8` | P12 |
 | `ACCOUNT0_TIMEZONE` | `Asia/Kolkata` | P12 |
 | `ACCOUNT0_PUBLIC_URL` | `http://127.0.0.1:3710` | P14 |
-| `ACCOUNT0_ZER0_ISSUER`, `ACCOUNT0_ZER0_CLIENT_ID` (`account0`), `ACCOUNT0_ZER0_CLIENT_SECRET`, `ACCOUNT0_ZER0_TENANT` (optional), `ACCOUNT0_ZER0_DEFAULT_TENANT` (`smalltech`) | unset = local single-tenant mode | P14 |
+| `ACCOUNT0_ZER0_ISSUER`, `ACCOUNT0_ZER0_CLIENT_ID` (`account0`), `ACCOUNT0_ZER0_CLIENT_SECRET`, `ACCOUNT0_ZER0_TENANT` (optional), `ACCOUNT0_ZER0_DEFAULT_TENANT` (`smalltech`) | unset = local single-tenant mode, only on a developer machine (http loopback `ACCOUNT0_PUBLIC_URL`, `K_SERVICE` unset); anywhere else startup fails (SMA-176) | P14 |
 | `ACCOUNT0_MCP_TOKEN` | unset = `/mcp` disabled | P14 |
 | `ACCOUNT0_INBOX0_MCP_URL` (`http://127.0.0.1:8001/mcp` locally), `ACCOUNT0_INBOX0_MCP_TOKEN` | unset = Collect month disabled with reason | P14 |
 | `ACCOUNT0_COLLECT_MAX_DOCS` (`150`), `ACCOUNT0_COLLECT_CONCURRENCY` (`3`) | | P14 |

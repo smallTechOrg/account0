@@ -74,7 +74,7 @@ Add `ACCOUNT0_GOOGLE_CLIENT_ID` / `ACCOUNT0_GOOGLE_CLIENT_SECRET` to `.env` (see
 Hosted at https://account0.smalltech.in: Cloud Run service `account0` (project `ai-agent-boilerplate0`, `us-central1`),
 one container built from `Dockerfile` — the Next.js standalone server on `$PORT` 8080 proxies `/api/**`, `/mcp`,
 `/auth/**`, `/health` to the Spring Boot backend on `127.0.0.1:8710` (`deploy/start.sh` starts the backend, waits for
-`/health` UP, then starts Next; SIGTERM stops both; if either dies the container exits). Database: Cloud SQL
+`/health` ok, then starts Next; SIGTERM stops both; if either dies the container exits). Database: Cloud SQL
 `ai-agent-db` (db `account0`, user `account0_app`, private IP, `sslmode=require`); documents: bucket
 `account0-documents`. The service account, secrets, database/user, bucket, domain mapping and public invoker are
 Terraform (infra repo `gcp/ai-agent-boilerplate0/product_account0.tf`).
@@ -89,7 +89,7 @@ Terraform (infra repo `gcp/ai-agent-boilerplate0/product_account0.tf`).
   `ACCOUNT0_LLM_CHEAP_MODEL`, `ACCOUNT0_INBOX0_MCP_URL`, `ACCOUNT0_ZER0_TENANT`, …
 - Production Zer0: OIDC client `account0` with redirect URI `https://account0.smalltech.in/auth/zer0/callback`; MCP
   agent `account0|https://account0.smalltech.in/mcp`.
-- Smoke test (read-only): `bash scripts/smoke-hosted.sh https://account0.smalltech.in` — `/health` UP with
+- Smoke test (read-only): `bash scripts/smoke-hosted.sh https://account0.smalltech.in` — `/health` ok (`{"status":"ok","version":"<short sha>",...}`; `version` = `ACCOUNT0_VERSION`, set by `deploy/deploy.sh`) with
   `db=postgres`, `POST /mcp` without a bearer → 401, `/auth/zer0/login` → 302 to `https://zer0.smalltech.in`.
 - Rollback: `gcloud run revisions list --service account0 --region us-central1 --project ai-agent-boilerplate0`, then
   `gcloud run services update-traffic account0 --region us-central1 --project ai-agent-boilerplate0 --to-revisions <REVISION>=100`.
