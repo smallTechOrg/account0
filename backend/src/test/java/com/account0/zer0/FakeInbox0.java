@@ -43,6 +43,8 @@ public class FakeInbox0 {
     public volatile List<String> mailboxes = List.of("tools@acme.test", "admin@acme.test");
     public volatile int pageSize = 4;
     public volatile long findDelayMs = 0;
+    /** The arguments of the latest find_invoices call. */
+    public volatile JsonNode lastFindArgs;
 
     public final AtomicInteger findCalls = new AtomicInteger(), documentFetches = new AtomicInteger(), refusals = new AtomicInteger();
 
@@ -104,7 +106,12 @@ public class FakeInbox0 {
     private Map<String, Object> find(JsonNode a) {
         findCalls.incrementAndGet();
         if (findDelayMs > 0) try { Thread.sleep(findDelayMs); } catch (InterruptedException ignored) { }
-        String month = a.path("month").asText();
+        // agent standard: from/to (to exclusive); month (older callers) still accepted. The period is the window's middle.
+        String month = a.hasNonNull("from") && a.hasNonNull("to")
+                ? java.time.YearMonth.from(java.time.LocalDate.parse(a.get("from").asText()).plusDays(
+                        java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(a.get("from").asText()), java.time.LocalDate.parse(a.get("to").asText())) / 2)).toString()
+                : a.path("month").asText();
+        lastFindArgs = a;
         List<Email> all = emails.getOrDefault(month, List.of());
         int offset = a.hasNonNull("page_token") ? Integer.parseInt(a.get("page_token").asText()) : 0;
         List<Map<String, Object>> cands = new ArrayList<>();

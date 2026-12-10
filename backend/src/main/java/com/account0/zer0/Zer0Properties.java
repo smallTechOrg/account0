@@ -5,10 +5,16 @@ import org.springframework.stereotype.Component;
 
 /**
  * Zer0 settings (architecture.md › Settings, P14). {@code ACCOUNT0_ZER0_ISSUER} unset = local single-tenant mode
- * without login, exactly as before P14.
+ * without login — allowed ONLY on a developer machine (smallTech agent standard § Sign-in, SMA-176): the public URL is
+ * plain http on localhost / 127.0.0.1 / [::1] AND the process is not on Cloud Run ({@code K_SERVICE} unset). Anywhere
+ * else startup fails with {@link #NO_ISSUER_REFUSAL}, so a deploy that loses the issuer never serves data without login.
  */
 @Component
 public class Zer0Properties {
+    public static final String NO_ISSUER_REFUSAL = "ACCOUNT0_ZER0_ISSUER is not set: account0 runs without sign-in only on a developer "
+            + "machine (ACCOUNT0_PUBLIC_URL on http://localhost, 127.0.0.1 or [::1], and not on Cloud Run). Set ACCOUNT0_ZER0_ISSUER "
+            + "(e.g. https://zer0.smalltech.in) and start again.";
+
     private final String publicUrl, issuer, clientId, clientSecret, tenant, defaultTenant;
 
     public Zer0Properties(@Value("${account0.public-url:http://127.0.0.1:3710}") String publicUrl,
@@ -23,6 +29,22 @@ public class Zer0Properties {
         this.clientSecret = clientSecret == null ? "" : clientSecret.trim();
         this.tenant = tenant == null || tenant.isBlank() ? null : tenant.trim();
         this.defaultTenant = defaultTenant == null || defaultTenant.isBlank() ? "smalltech" : defaultTenant.trim();
+        if (this.issuer == null && !isDeveloperMachine(this.publicUrl, System.getenv("K_SERVICE"))) {
+            throw new IllegalStateException(NO_ISSUER_REFUSAL);
+        }
+    }
+
+    /** Plain http on a loopback host, and not on Cloud Run (which always sets {@code K_SERVICE}). */
+    public static boolean isDeveloperMachine(String publicUrl, String kService) {
+        if (kService != null && !kService.isBlank()) return false;
+        try {
+            java.net.URI u = java.net.URI.create(publicUrl == null ? "" : publicUrl.trim());
+            String host = u.getHost() == null ? "" : u.getHost().toLowerCase(java.util.Locale.ROOT);
+            return "http".equalsIgnoreCase(u.getScheme())
+                    && (host.equals("localhost") || host.equals("127.0.0.1") || host.equals("[::1]") || host.equals("::1"));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     private static String strip(String s) { return s.endsWith("/") ? s.substring(0, s.length() - 1) : s; }

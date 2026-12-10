@@ -49,6 +49,7 @@ import java.util.concurrent.atomic.AtomicReference;
 @Component
 public class CollectionWorker {
     private static final Logger log = LoggerFactory.getLogger(CollectionWorker.class);
+    /** inbox0 keeps at most 500 candidates per find; 20 pages of 50 cover them. */
     static final int DAYS_BEFORE = 5, DAYS_AFTER = 15, MAX_PAGES = 20;
     static final Duration IDENTITY_MARGIN = Duration.ofSeconds(30);
     static final String EXPIRED = "Authorization expired — click Collect month again";
@@ -188,8 +189,11 @@ public class CollectionWorker {
             Map<String, JsonNode> candidates = new LinkedHashMap<>();
             String page = null;
             String inboxMessage = null;
+            // the month widened by DAYS_BEFORE / DAYS_AFTER, as from/to dates (to exclusive)
+            java.time.YearMonth ym = java.time.YearMonth.parse(period);
+            java.time.LocalDate windowFrom = ym.atDay(1).minusDays(DAYS_BEFORE), windowTo = ym.plusMonths(1).atDay(1).plusDays(DAYS_AFTER);
             for (int i = 0; i < MAX_PAGES; i++) {
-                JsonNode r = inbox0.findInvoices(period, DAYS_BEFORE, DAYS_AFTER, timezone, page);
+                JsonNode r = inbox0.findInvoices(windowFrom, windowTo, timezone, page);
                 for (JsonNode m : r.path("mailboxes")) mailboxes.putIfAbsent(m.path("address").asText(), m);
                 for (JsonNode c : r.path("candidates")) candidates.putIfAbsent(c.path("mailbox").asText() + "\u0000" + c.path("message_id").asText(), c);
                 if (inboxMessage == null && r.hasNonNull("message")) inboxMessage = r.get("message").asText();

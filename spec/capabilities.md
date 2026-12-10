@@ -188,7 +188,9 @@ marking, source (Gmail mailbox + link to the email, or Manual upload + who uploa
 
 ## C18 Zer0 sign-in, tenants and MCP [planned P14]
 - Web sign-in is "Sign in with Google" via Zer0 (identity contract v1 part B) when `ACCOUNT0_ZER0_ISSUER` is set;
-  unset = today's local single-tenant mode without login (tenant 1).
+  unset = today's local single-tenant mode without login (tenant 1) — only on a developer machine
+  (`ACCOUNT0_PUBLIC_URL` plain http on localhost / 127.0.0.1 / [::1], not on Cloud Run); anywhere else account0
+  refuses to start (smallTech agent standard § Sign-in, SMA-176).
 - **Multi-tenant**: the Zer0 `tenant` claim selects the account0 tenant (own company profile, packs, CA links). A
   new Zer0 tenant is created in account0 the first time an account0 **admin** of that tenant signs in.
 - Roles (Zer0 `roles` for account0): **viewer** reads (month view, ZIP, `month_summary`); **editor** changes

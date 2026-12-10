@@ -30,7 +30,8 @@ class P0ScaffoldTest {
 
     @Test void healthIsUpAndMigrated() {
         Map<?, ?> h = rest.getForObject("/health", Map.class);
-        assertThat(h.get("status")).isEqualTo("UP");
+        assertThat(h.get("status")).isEqualTo("ok");
+        assertThat(h.get("version")).isEqualTo("dev");
         assertThat(h.get("llmKeyConfigured")).isEqualTo(true);
         assertThat(Integer.parseInt(String.valueOf(h.get("schemaVersion")))).isGreaterThanOrEqualTo(1);
     }

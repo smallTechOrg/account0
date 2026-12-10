@@ -49,10 +49,16 @@ public class Inbox0McpClient {
         initialized = true;
     }
 
-    /** find_invoices, one page. */
-    public JsonNode findInvoices(String month, int daysBefore, int daysAfter, String timezone, String pageToken) {
+    /** Most candidates per find_invoices page (agent standard § MCP: limit maximum 50). */
+    public static final int FIND_LIMIT = 50;
+
+    /**
+     * find_invoices, one page, for the window [{@code from}, {@code to}) — ISO dates in {@code timezone}, {@code to}
+     * exclusive (agent standard § MCP).
+     */
+    public JsonNode findInvoices(java.time.LocalDate from, java.time.LocalDate to, String timezone, String pageToken) {
         ObjectNode a = om.createObjectNode();
-        a.put("month", month); a.put("days_before", daysBefore); a.put("days_after", daysAfter); a.put("timezone", timezone);
+        a.put("from", from.toString()); a.put("to", to.toString()); a.put("timezone", timezone); a.put("limit", FIND_LIMIT);
         if (pageToken != null) a.put("page_token", pageToken);
         return callTool("find_invoices", a);
     }

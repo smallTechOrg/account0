@@ -20,6 +20,7 @@ SERVICE="${SERVICE:-account0}"
 SA="${SA:-account0-run@ai-agent-boilerplate0.iam.gserviceaccount.com}"   # reads only its own secrets + the bucket
 DB_HOST="${DB_HOST:-10.110.112.7}"                                       # ai-agent-db private IP (direct VPC egress)
 SERVICE_URL="${SERVICE_URL:-https://account0.smalltech.in}"              # the public domain; no run.app URL
+VERSION="${ACCOUNT0_VERSION:-$(git rev-parse --short HEAD 2>/dev/null || echo dev)}"  # GET /health shows it
 
 cd "$(dirname "$0")/.."
 
@@ -77,6 +78,7 @@ FIXED_ENV=(
   "ACCOUNT0_UI_URL=$SERVICE_URL"
   "ACCOUNT0_DATA_DIR=/tmp/account0"
   "ACCOUNT0_INBOX_DIR=/tmp/account0/inbox"
+  "ACCOUNT0_VERSION=$VERSION"
 )
 
 ENVFILE="<env-file>"

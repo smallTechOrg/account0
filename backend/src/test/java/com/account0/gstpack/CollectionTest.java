@@ -97,6 +97,11 @@ class CollectionTest extends Zer0ModeTestBase {
         assertThat(INBOX0.documentFetches.get() - fetch0).isEqualTo(6);
         assertThat(llmCalls() - llm0).isEqualTo(5);                           // the byte-identical resend is never extracted
         assertThat(INBOX0.refusals.get()).isZero();                           // every inbox0 call carried a valid act/scope identity
+        // agent standard § MCP: the month window goes as from/to (to exclusive) with limit 50, not month/days_*
+        assertThat(INBOX0.lastFindArgs.path("from").asText()).isEqualTo("2026-10-27");
+        assertThat(INBOX0.lastFindArgs.path("to").asText()).isEqualTo("2026-12-16");
+        assertThat(INBOX0.lastFindArgs.path("limit").asInt()).isEqualTo(50);
+        assertThat(INBOX0.lastFindArgs.has("month")).isFalse();
 
         // month view: GMAIL sources with mailbox + email link; Sent mail → Out by MAILBOX; body receipt filed by email date
         String viewer = signIn("u_view_c", "acme", "viewer");

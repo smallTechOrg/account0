@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Read-only smoke test of a hosted account0 (P15 gate): scripts/smoke-hosted.sh <base-url>
 #   e.g. scripts/smoke-hosted.sh https://account0.smalltech.in
-# Checks: /health UP with db=postgres; POST /mcp without a bearer -> 401; /auth/zer0/login -> 302 whose Location
+# Checks: /health ok with db=postgres; POST /mcp without a bearer -> 401; /auth/zer0/login -> 302 whose Location
 # starts with the production Zer0 issuer (ZER0_ISSUER, default https://zer0.smalltech.in). Exits non-zero on failure.
 # Sends no credentials and changes nothing (the login request only creates short-lived in-memory sign-in state).
 set -euo pipefail
@@ -16,13 +16,13 @@ failures=0
 pass() { echo "PASS: $*"; }
 fail() { echo "FAIL: $*" >&2; failures=$((failures + 1)); }
 
-# 1. /health UP with db=postgres
+# 1. /health ok with db=postgres
 code="$(curl -sS -m 60 -o "$TMP/health" -w '%{http_code}' "$BASE/health" || echo 000)"
 if [ "$code" = 200 ] && python3 -I -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
-sys.exit(0 if d.get("status") == "UP" and d.get("db") == "postgres" else 1)' "$TMP/health" 2>/dev/null; then
-  pass "/health UP, db=postgres ($(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print("schemaVersion=%s" % d.get("schemaVersion"))' "$TMP/health"))"
+sys.exit(0 if d.get("status") == "ok" and d.get("version") and d.get("db") == "postgres" else 1)' "$TMP/health" 2>/dev/null; then
+  pass "/health ok, db=postgres ($(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print("version=%s schemaVersion=%s" % (d.get("version"), d.get("schemaVersion")))' "$TMP/health"))"
 else
   fail "/health -> HTTP $code: $(head -c 300 "$TMP/health" 2>/dev/null)"
 fi
